@@ -46,6 +46,20 @@ const TRENTON_PATH = [
   [-74.764, 40.217],
 ];
 
+const TROLLEY_PATHS = [
+  [
+    [-75.226, 39.958],
+    [-75.196, 39.956],
+    [-75.182, 39.9557],
+    [-75.1636, 39.9526],
+  ],
+  [
+    [-75.219, 39.944],
+    [-75.199, 39.951],
+    [-75.182, 39.9557],
+  ],
+];
+
 const CORRIDORS_GEOJSON = {
   type: 'FeatureCollection',
   features: [
@@ -309,6 +323,22 @@ function PhilwayMap() {
           });
         });
 
+        const trolleySrc = map.getSource('septa-trolleys');
+        if (trolleySrc) {
+          const showTrolleys = activeFilter === 'ALL' || activeFilter === 'TROLLEY';
+          const trolleyFeatures = showTrolleys
+            ? TROLLEY_PATHS.map((path, idx) => {
+                const offset = ((frameCount * 0.00055) + idx * 0.45) % 1;
+                const sampled = samplePath(path, offset);
+                return {
+                  type: 'Feature',
+                  geometry: { type: 'Point', coordinates: sampled.coords },
+                  properties: { bearing: sampled.bearing, tag: 'TRL' },
+                };
+              })
+            : [];
+          trolleySrc.setData({ type: 'FeatureCollection', features: trolleyFeatures });
+        }
         vehicleSrc.setData({ type: 'FeatureCollection', features: vehicleFeatures });
         trailSrc.setData({ type: 'FeatureCollection', features: trailFeatures });
 
@@ -383,6 +413,7 @@ function PhilwayMap() {
       map.addImage('consist-rail-ok', createConsistIconImage('#10b981'), { pixelRatio: 2 });
       map.addImage('consist-rail-warn', createConsistIconImage('#f59e0b'), { pixelRatio: 2 });
       map.addImage('consist-rail-late', createConsistIconImage('#ef4444'), { pixelRatio: 2 });
+      map.addImage('trolley-car', createConsistIconImage('#22c55e'), { pixelRatio: 2 });
 
       const layers = map.getStyle().layers || [];
       let labelLayerId;
@@ -443,6 +474,21 @@ function PhilwayMap() {
         minzoom: 12.5,
         layout: { 'text-field': ['get', 'name'], 'text-size': 12, 'text-offset': [0, 1.3], 'text-anchor': 'top' },
         paint: { 'text-color': '#e2e8f0', 'text-halo-color': '#050912', 'text-halo-width': 2 },
+      });
+
+      map.addSource('septa-trolleys', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+      map.addLayer({
+        id: 'septa-trolleys-icons',
+        type: 'symbol',
+        source: 'septa-trolleys',
+        minzoom: 13.5,
+        layout: {
+          'icon-image': 'trolley-car',
+          'icon-size': ['interpolate', ['linear'], ['zoom'], 13.5, 0.42, 15.5, 0.8],
+          'icon-rotate': ['get', 'bearing'],
+          'icon-rotation-alignment': 'map',
+          'icon-allow-overlap': true,
+        },
       });
 
       map.addSource('septa-vehicles', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
@@ -538,7 +584,7 @@ PhilWay</strong>
           </div>
 
           <div style={{ pointerEvents: 'auto', display: 'flex', gap: 4, background: 'rgba(10,16,30,0.86)', padding: 3, borderRadius: 99, border: '1px solid rgba(148,163,184,0.2)' }}>
-            {['ALL', 'L1', 'B1', 'RAIL'].map((g) => (
+            {['ALL', 'L1', 'B1', 'RAIL', 'TROLLEY'].map((g) => (
               <button
                 key={g}
                 onClick={() => setFilter(g)}
