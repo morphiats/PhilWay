@@ -1615,7 +1615,7 @@ function PhilwayMap() {
                     setSearchOpen(false);
                   }
                 }}
-                placeholder="Search line, bus, or 'how do I get to West Philly'..."
+                placeholder="Search line, stop, or directions"
                 style={{ flex: 1, background: 'transparent', border: 'none', outline: 'none', color: '#f8fafc', fontSize: 12 }}
               />
               {(query || routeFilter) && (
