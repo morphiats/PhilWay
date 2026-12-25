@@ -1833,6 +1833,32 @@ function PhilwayMap() {
               {isFollowing ? 'Following' : 'Follow'}
             </button>
           </div>
+          <div style={{ display: 'flex', gap: 6, marginTop: 10 }}>
+            <button
+              onClick={() => shareRideViaText({
+                id: selected.id,
+                title: selected.title || selected.routeCode,
+                routeCode: selected.routeCode,
+                dest: selected.dest,
+                nextstop: selected.nextstop,
+                delayLabel: selected.delayLabel || (selected.late > 0 ? `${selected.late} min late` : 'On time'),
+              })}
+              style={{ flex: 1, background: 'rgba(14,165,233,0.18)', border: '1px solid rgba(14,165,233,0.45)', color: '#bae6fd', padding: '7px 8px', borderRadius: 8, cursor: 'pointer', fontSize: 11, fontWeight: 700 }}
+            >
+              Share via Text
+            </button>
+            <button
+              onClick={() => {
+                const tag = String(selected.routeCode || selected.line || 'L1').toUpperCase();
+                if (['L1', 'B1', 'RAIL', 'TROLLEY'].includes(tag)) setRepLine(tag);
+                setAlertsTab('reports');
+                setShowAlertsModal(true);
+              }}
+              style={{ flex: 1, background: 'rgba(244,63,94,0.18)', border: '1px solid rgba(244,63,94,0.45)', color: '#fecdd3', padding: '7px 8px', borderRadius: 8, cursor: 'pointer', fontSize: 11, fontWeight: 700 }}
+            >
+              Report Issue
+            </button>
+          </div>
         </div>
       )}
 
