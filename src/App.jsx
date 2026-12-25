@@ -1,7 +1,7 @@
 import { Component, useEffect, useMemo, useRef, useState } from 'react';
 import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { Radio, X, Compass, Crosshair, Copy, Check, TrainFront, Search, Volume2, VolumeX, Bike, Zap, Navigation } from 'lucide-react';
+import { Radio, X, Compass, Crosshair, Copy, Check, TrainFront, Search, Volume2, VolumeX, Bike, Zap, Navigation, Landmark } from 'lucide-react';
 import { haversineKm } from './lib/geo.js';
 
 const PHILLY_CENTER = [-75.163604, 39.952583];
@@ -237,6 +237,20 @@ const ROUTE_DIRECTORY = [
 ];
 
 
+
+
+const LANDMARKS = [
+  { id: 'lm-liberty-bell', name: 'Liberty Bell Center', category: 'Historic', coords: [-75.1503, 39.9496], nearest: '5th St / Independence Hall (L1)', walk: '2 min walk', blurb: 'Iconic cracked bell and historic park pavilion; free timed entry.' },
+  { id: 'lm-independence-hall', name: 'Independence Hall', category: 'Historic', coords: [-75.1500, 39.9489], nearest: '5th St / Independence Hall (L1)', walk: '3 min walk', blurb: 'Birthplace of the Declaration of Independence and U.S. Constitution.' },
+  { id: 'lm-reading-terminal', name: 'Reading Terminal Market', category: 'Food', coords: [-75.1591, 39.9532], nearest: 'Jefferson Station (Rail) / 11th St (L1)', walk: '1 min walk', blurb: 'Bustling 1893 indoor food market—cheesesteaks, Amish baked goods, and coffee.' },
+  { id: 'lm-love-park', name: 'LOVE Park & Dilworth Plaza', category: 'Sightseeing', coords: [-75.1656, 39.9541], nearest: 'City Hall / 15th St (L1/B1)', walk: '2 min walk', blurb: 'Classic Philly photo op and gateway to the Benjamin Franklin Parkway.' },
+  { id: 'lm-art-museum', name: 'Phila. Museum of Art (Rocky Steps)', category: 'Museum', coords: [-75.1810, 39.9656], nearest: 'Bus 7/38/48 or Indego Bike', walk: 'From Parkway', blurb: 'World-class art collection and the famous steps overlooking Center City.' },
+  { id: 'lm-franklin', name: 'The Franklin Institute', category: 'Museum', coords: [-75.1726, 39.9582], nearest: 'Suburban Station / Race-Vine (B1)', walk: '8 min walk', blurb: 'Hands-on science museum featuring the Giant Heart and planetarium.' },
+  { id: 'lm-eastern-state', name: 'Eastern State Penitentiary', category: 'Historic', coords: [-75.1727, 39.9683], nearest: 'Bus 33/48 or Fairmount (B1)', walk: '10 min walk', blurb: 'Atmospheric 1829 gothic prison known for audio tours and Al Capone’s cell.' },
+  { id: 'lm-elfreths', name: "Elfreth's Alley", category: 'Historic', coords: [-75.1425, 39.9527], nearest: '2nd St Station (L1)', walk: '4 min walk', blurb: 'America’s oldest continuously inhabited residential street (1702).' },
+  { id: 'lm-italian-market', name: 'Italian Market (9th St)', category: 'Food', coords: [-75.1583, 39.9383], nearest: 'Ellsworth-Federal (B1) / Bus 47', walk: '7 min walk', blurb: 'Open-air curb market packed with pasta shops, bakeries, and taquerias.' },
+  { id: 'lm-penns-landing', name: "Spruce St Harbor / Penn's Landing", category: 'Waterfront', coords: [-75.1411, 39.9462], nearest: '2nd St Station (L1)', walk: '8 min walk', blurb: 'Delaware River waterfront park with hammocks, food stalls, and river views.' },
+];
 
 const EV_STATIONS = [
   // Center City
@@ -660,6 +674,7 @@ function PhilwayMap() {
   const [selectedStation, setSelectedStation] = useState(null);
   const [selectedEbike, setSelectedEbike] = useState(null);
   const [selectedEv, setSelectedEv] = useState(null);
+  const [selectedLandmark, setSelectedLandmark] = useState(null);
   const [activeDirections, setActiveDirections] = useState(null);
   const [locatingDir, setLocatingDir] = useState(false);
   const [arrivals, setArrivals] = useState({ inbound: [], outbound: [] });
@@ -688,6 +703,12 @@ function PhilwayMap() {
       const vis = filter === 'ALL' || filter === 'EV' ? 'visible' : 'none';
       map.setLayoutProperty('septa-ev-dot', 'visibility', vis);
       map.setLayoutProperty('septa-ev-label', 'visibility', vis);
+    }
+    if (map && map.getLayer('philway-landmark-dot')) {
+      const vis = filter === 'ALL' || filter === 'SIGHTS' ? 'visible' : 'none';
+      map.setLayoutProperty('philway-landmark-glow', 'visibility', vis);
+      map.setLayoutProperty('philway-landmark-dot', 'visibility', vis);
+      map.setLayoutProperty('philway-landmark-label', 'visibility', vis);
     }
   }, [filter]);
 
@@ -1349,6 +1370,68 @@ function PhilwayMap() {
         setSelectedEv({ ...feat.properties });
         map.easeTo({ center: feat.geometry.coordinates, zoom: 15.2, duration: 600 });
       });
+      
+      map.addSource('philway-landmarks', {
+        type: 'geojson',
+        data: {
+          type: 'FeatureCollection',
+          features: LANDMARKS.map((l) => ({
+            type: 'Feature',
+            geometry: { type: 'Point', coordinates: l.coords },
+            properties: { ...l },
+          })),
+        },
+      });
+      map.addLayer({
+        id: 'philway-landmark-glow',
+        type: 'circle',
+        source: 'philway-landmarks',
+        paint: {
+          'circle-radius': 13,
+          'circle-color': '#f43f5e',
+          'circle-opacity': 0.25,
+        },
+      });
+      map.addLayer({
+        id: 'philway-landmark-dot',
+        type: 'circle',
+        source: 'philway-landmarks',
+        paint: {
+          'circle-radius': 7,
+          'circle-color': '#f43f5e',
+          'circle-stroke-width': 2.5,
+          'circle-stroke-color': '#fff1f2',
+        },
+      });
+      map.addLayer({
+        id: 'philway-landmark-label',
+        type: 'symbol',
+        source: 'philway-landmarks',
+        minzoom: 12.6,
+        layout: {
+          'text-field': ['get', 'name'],
+          'text-size': 11,
+          'text-offset': [0, 1.3],
+          'text-anchor': 'top',
+          'text-allow-overlap': false,
+        },
+        paint: { 'text-color': '#fda4af', 'text-halo-color': '#050912', 'text-halo-width': 1.8 },
+      });
+
+      map.on('click', 'philway-landmark-dot', (e) => {
+        const feat = e.features?.[0];
+        if (!feat) return;
+        setSelected(null);
+        setSelectedStation(null);
+        setSelectedEbike(null);
+        setSelectedEv(null);
+        setFollowId(null);
+        setSelectedLandmark({ ...feat.properties });
+        map.easeTo({ center: feat.geometry.coordinates, zoom: 14.8, duration: 600 });
+      });
+      map.on('mouseenter', 'philway-landmark-dot', () => { map.getCanvas().style.cursor = 'pointer'; });
+      map.on('mouseleave', 'philway-landmark-dot', () => { map.getCanvas().style.cursor = ''; });
+
       map.on('mouseenter', 'septa-ev-dot', () => { map.getCanvas().style.cursor = 'pointer'; });
       map.on('mouseleave', 'septa-ev-dot', () => { map.getCanvas().style.cursor = ''; });
 
@@ -1531,7 +1614,7 @@ function PhilwayMap() {
           </div>
 
           <div style={{ pointerEvents: 'auto', display: 'flex', gap: 4, background: 'rgba(10,16,30,0.86)', padding: 3, borderRadius: 99, border: '1px solid rgba(148,163,184,0.2)' }}>
-            {['ALL', 'L1', 'B1', 'RAIL', 'TROLLEY', 'BUS', 'EBIKE', 'EV'].map((g) => (
+            {['ALL', 'L1', 'B1', 'RAIL', 'TROLLEY', 'BUS', 'EBIKE', 'EV', 'SIGHTS'].map((g) => (
               <button
                 key={g}
                 onClick={() => {
@@ -1669,6 +1752,41 @@ function PhilwayMap() {
               </div>
             </>
           )}
+        </div>
+      )}
+
+
+      {selectedLandmark && (
+        <div style={{ position: 'absolute', bottom: 20, left: 20, width: 295, background: 'rgba(10,16,30,0.95)', backdropFilter: 'blur(12px)', padding: 14, borderRadius: 14, border: '1px solid #f43f5e', zIndex: 24 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <Landmark size={14} color="#fda4af" />
+              <span style={{ fontSize: 10, textTransform: 'uppercase', letterSpacing: '0.06em', color: '#fda4af', fontWeight: 700 }}>{selectedLandmark.category}</span>
+            </div>
+            <button onClick={() => setSelectedLandmark(null)} style={{ background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer' }}><X size={15} /></button>
+          </div>
+          <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 4 }}>{selectedLandmark.name}</div>
+          <div style={{ fontSize: 11, color: '#cbd5e1', lineHeight: 1.4, marginBottom: 8 }}>{selectedLandmark.blurb}</div>
+          <div style={{ fontSize: 11, color: '#94a3b8', marginBottom: 10 }}>
+            Nearest: <span style={{ color: '#e2e8f0', fontWeight: 600 }}>{selectedLandmark.nearest}</span> · {selectedLandmark.walk}
+          </div>
+          <button
+            onClick={() => {
+              const lm = selectedLandmark;
+              setSelectedLandmark(null);
+              startDirections({
+                id: lm.id,
+                name: lm.name,
+                coords: lm.coords,
+                hubName: lm.nearest,
+                hubCoords: lm.coords,
+                recommended: [{ badge: 'SEPTA', color: '#f43f5e', text: `Head to ${lm.nearest} (${lm.walk} to entrance)` }],
+              });
+            }}
+            style={{ width: '100%', background: 'rgba(244,63,94,0.18)', border: '1px solid #f43f5e', color: '#ffe4e6', padding: '7px 10px', borderRadius: 9, cursor: 'pointer', fontSize: 12, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
+          >
+            <Navigation size={13} /> Directions from Current Location
+          </button>
         </div>
       )}
 
