@@ -141,6 +141,19 @@ function samplePath(path, t) {
   return { coords, bearing: computeBearing(a, b) };
 }
 
+
+function classifyDirection(vehicle) {
+  const [vx, vy] = vehicle.coords || [];
+  if (vx == null || vy == null) return 'Inbound';
+  const toCenterX = PHILLY_CENTER[0] - vx;
+  const toCenterY = PHILLY_CENTER[1] - vy;
+  const rad = ((vehicle.bearing || 0) * Math.PI) / 180;
+  const headX = Math.sin(rad);
+  const headY = Math.cos(rad);
+  const dot = headX * toCenterX + headY * toCenterY;
+  return dot >= 0 ? 'Inbound' : 'Outbound';
+}
+
 function getDelayStyle(lateMinutes) {
   if (lateMinutes >= 6) return { icon: 'consist-rail-late', color: '#ef4444', label: `${lateMinutes}m late` };
   if (lateMinutes >= 1) return { icon: 'consist-rail-warn', color: '#f59e0b', label: `${lateMinutes}m late` };
@@ -243,7 +256,7 @@ function PhilwayMap() {
   const latestVehiclesRef = useRef([]);
   const [selected, setSelected] = useState(null);
   const [selectedStation, setSelectedStation] = useState(null);
-  const [arrivals, setArrivals] = useState([]);
+  const [arrivals, setArrivals] = useState({ inbound: [], outbound: [] });
   const [followId, setFollowId] = useState(null);
   const followRef = useRef(null);
   const [filter, setFilter] = useState('ALL');
@@ -331,16 +344,20 @@ function PhilwayMap() {
   };
 
   const computeArrivals = (station) => {
-    const list = latestVehiclesRef.current
+    const enriched = latestVehiclesRef.current
       .map((v) => {
         const distKm = haversineKm(station.coords, v.coords);
         const speedKmh = v.group === 'RAIL' ? 45 : v.group === 'BUS' ? 22 : 28;
         const etaMin = Math.max(1, Math.round((distKm / speedKmh) * 60));
-        return { ...v, distKm, etaMin };
+        const direction = classifyDirection(v);
+        return { ...v, distKm, etaMin, direction };
       })
-      .sort((a, b) => a.distKm - b.distKm)
-      .slice(0, 3);
-    setArrivals(list);
+      .sort((a, b) => a.distKm - b.distKm);
+
+    setArrivals({
+      inbound: enriched.filter((v) => v.direction === 'Inbound').slice(0, 2),
+      outbound: enriched.filter((v) => v.direction === 'Outbound').slice(0, 2),
+    });
   };
 
   useEffect(() => {
@@ -416,6 +433,7 @@ function PhilwayMap() {
             nextstop: vt.nextstop,
             late: 0,
             delayLabel: 'On time',
+            bearing,
             coords: sampled.coords,
           };
           snapshot.push(snapObj);
@@ -454,6 +472,7 @@ function PhilwayMap() {
 
           snapshot.push({
             ...v.meta,
+            bearing: v.bearing,
             coords: [...v.current],
           });
 
@@ -873,18 +892,33 @@ function PhilwayMap() {
             </div>
             <button onClick={() => setSelectedStation(null)} style={{ background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer' }}><X size={15} /></button>
           </div>
-          <div style={{ fontSize: 10, textTransform: 'uppercase', letterSpacing: '0.06em', color: '#94a3b8', marginBottom: 8 }}>Nearest Arrivals (Est.)</div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
-            {arrivals.map((a) => (
-              <div key={a.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: 'rgba(30,41,59,0.6)', padding: '7px 9px', borderRadius: 9, borderLeft: `3px solid ${a.color}` }}>
-                <div>
-                  <div style={{ fontSize: 12, fontWeight: 600 }}>{a.title}</div>
-                  <div style={{ fontSize: 11, color: '#94a3b8' }}>To {a.dest}</div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {[
+              { label: 'Inbound · Center City', items: arrivals.inbound, accent: '#38bdf8' },
+              { label: 'Outbound · Away', items: arrivals.outbound, accent: '#c084fc' },
+            ].map((section) => (
+              <div key={section.label}>
+                <div style={{ fontSize: 10, textTransform: 'uppercase', letterSpacing: '0.06em', color: section.accent, marginBottom: 6, fontWeight: 700 }}>
+                  {section.label}
                 </div>
-                <div style={{ textAlign: 'right' }}>
-                  <div style={{ fontSize: 12, fontWeight: 700, color: '#38bdf8' }}>~{a.etaMin} min</div>
-                  <div style={{ fontSize: 10, color: a.late >= 6 ? '#f87171' : a.late >= 1 ? '#fbbf24' : '#34d399' }}>{a.delayLabel}</div>
-                </div>
+                {section.items.length === 0 ? (
+                  <div style={{ fontSize: 11, color: '#64748b', padding: '4px 2px' }}>No active vehicles</div>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    {section.items.map((a) => (
+                      <div key={a.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: 'rgba(30,41,59,0.6)', padding: '7px 9px', borderRadius: 9, borderLeft: `3px solid ${a.color}` }}>
+                        <div>
+                          <div style={{ fontSize: 12, fontWeight: 600 }}>{a.title}</div>
+                          <div style={{ fontSize: 11, color: '#94a3b8' }}>To {a.dest}</div>
+                        </div>
+                        <div style={{ textAlign: 'right' }}>
+                          <div style={{ fontSize: 12, fontWeight: 700, color: '#38bdf8' }}>~{a.etaMin} min</div>
+                          <div style={{ fontSize: 10, color: a.late >= 6 ? '#f87171' : a.late >= 1 ? '#fbbf24' : '#34d399' }}>{a.delayLabel}</div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             ))}
           </div>
