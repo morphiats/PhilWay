@@ -440,6 +440,19 @@ function createCityAmbience() {
     },
   };
 }
+
+function PhilWayLogo({ size = 26 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 64 64" fill="none" style={{ flexShrink: 0 }}>
+      <rect width="64" height="64" rx="14" fill="#0b1324" stroke="rgba(56,189,248,0.35)" strokeWidth="2" />
+      <path d="M16 14H34C43.941 14 52 21.611 52 31C52 40.389 43.941 48 34 48H27V54" stroke="#00c8ff" strokeWidth="4.5" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M19 20H33.5C40.404 20 46 24.925 46 31C46 37.075 40.404 42 33.5 42H14" stroke="#ff8a00" strokeWidth="4" strokeLinecap="round" />
+      <path d="M27 14V53M13 47H33C38.5 47 42 44 42 39" stroke="#22c55e" strokeWidth="4" strokeLinecap="round" />
+      <path d="M21 53L25 35C25.8 31.8 28.5 30 32 30H49M44 25L50 30L44 35" stroke="#3b82f6" strokeWidth="4.2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
 function shortLineTag(line) {
   if (!line) return 'RAIL';
   const map = {
@@ -1417,7 +1430,7 @@ function PhilwayMap() {
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
           <div style={{ pointerEvents: 'auto', display: 'flex', gap: 8, alignItems: 'center', background: 'rgba(10,16,30,0.88)', backdropFilter: 'blur(10px)', padding: '8px 12px', borderRadius: 12, border: '1px solid rgba(148,163,184,0.2)' }}>
             <Compass size={16} color="#38bdf8" />
-            <strong style={{ fontSize: 13, letterSpacing: '0.04em' }}>PhilWay</strong>
+            <strong style={{ fontSize: 13, letterSpacing: '0.04em' }} style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}><PhilWayLogo size={24} /><span>Phil<span style={{ color: '#00c8ff' }}>Way</span></span></strong>
             <span style={{ fontSize: 11, padding: '2px 7px', borderRadius: 99, background: 'rgba(56,189,248,0.2)', color: '#38bdf8', display: 'flex', alignItems: 'center', gap: 4 }}>
               <Radio size={11} />
               {status.mode.toUpperCase()} · {status.count}
