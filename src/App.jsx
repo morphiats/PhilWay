@@ -937,7 +937,7 @@ function PhilwayMap() {
           }
 
           if (activeRoute && v.meta.tag !== activeRoute) return;
-          if (!activeRoute && activeFilter !== 'ALL' && activeFilter !== 'RAIL') return;
+          if (!activeRoute && activeFilter !== 'ALL' && activeFilter !== v.meta.group) return;
 
           if (v.trail.length > 1) {
             trailFeatures.push({
@@ -977,6 +977,38 @@ function PhilwayMap() {
         if (!res.ok) throw new Error('offline');
         const json = await res.json();
         const seen = new Set();
+
+        (json?.buses || []).forEach((b) => {
+          const lat = parseFloat(b.lat);
+          const lon = parseFloat(b.lng);
+          if (Number.isNaN(lat) || Number.isNaN(lon)) return;
+          const id = `bus-${b.route}-${b.VehicleID}`;
+          seen.add(id);
+
+          const late = Number(b.late) || 0;
+          const prev = liveVehicles.get(id);
+          const meta = {
+            id,
+            routeCode: String(b.route),
+            group: 'BUS',
+            tag: String(b.route),
+            color: '#a855f7',
+            icon: 'bus-coach',
+            type: `Bus Route ${b.route} (Live)`,
+            title: `Route ${b.route} Bus #${b.VehicleID}`,
+            dest: b.destination || b.Direction || '—',
+            nextstop: b.next_stop_name || '—',
+            late,
+            delayLabel: late >= 6 ? `${late}m late` : late >= 1 ? `${late}m late` : 'On time',
+          };
+          if (!prev) {
+            liveVehicles.set(id, { current: [lon, lat], target: [lon, lat], bearing: b.heading || 0, meta, trail: [] });
+          } else {
+            prev.bearing = b.heading || computeBearing(prev.target, [lon, lat]);
+            prev.target = [lon, lat];
+            prev.meta = meta;
+          }
+        });
 
         (json?.trains || []).forEach((t) => {
           const lat = parseFloat(t.lat);
@@ -1328,7 +1360,7 @@ function PhilwayMap() {
     <div style={{ width: '100%', height: '100vh', position: 'relative', overflow: 'hidden', background: '#050912', color: '#f8fafc', fontFamily: 'system-ui, sans-serif' }}>
       <div ref={mapContainerRef} style={{ width: '100%', height: '100%' }} />
 
-      <div style={{ position: 'absolute', top: 12, left: 12, right: 12, display: 'flex', gap: 8, alignItems: 'flex-start', justifyContent: 'space-between', pointerEvents: 'none' }}>
+      <div style={{ position: 'absolute', top: 12, left: 12, right: 12, paddingRight: 168, display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'flex-start', pointerEvents: 'none' }}>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
           <div style={{ pointerEvents: 'auto', display: 'flex', gap: 8, alignItems: 'center', background: 'rgba(10,16,30,0.88)', backdropFilter: 'blur(10px)', padding: '8px 12px', borderRadius: 12, border: '1px solid rgba(148,163,184,0.2)' }}>
             <Compass size={16} color="#38bdf8" />
@@ -1469,7 +1501,7 @@ function PhilwayMap() {
           </div>
         </div>
 
-        <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexShrink: 0 }}>
+        <div style={{ position: 'fixed', top: 12, right: 12, zIndex: 40, display: 'flex', gap: 6, alignItems: 'center', flexShrink: 0 }}>
           <button
             onClick={toggleAudio}
             title={audioOn ? 'Mute city ambience' : 'Play city ambience'}
