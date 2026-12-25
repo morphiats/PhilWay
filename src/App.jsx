@@ -1,3 +1,4 @@
+import { recordRouteCheck, predictCurrentRoute } from './utils/routeLearning';
 import { fetchStationArrivals } from './utils/septaSchedule';
 import { shareRideViaText, downloadCommuteICS, loadLocalReports, saveLocalReport, haversineMiles } from './utils/commuterTools';
 import { Component, useEffect, useMemo, useRef, useState } from 'react';
@@ -692,9 +693,38 @@ function PhilwayMap() {
   const [boardTrains, setBoardTrains] = useState([]);
   const [boardLoading, setBoardLoading] = useState(false);
   const [boardError, setBoardError] = useState(null);
+  const [aiSummary, setAiSummary] = useState('');
+  const [aiBusy, setAiBusy] = useState(false);
+  const [predictedRoute, setPredictedRoute] = useState(() => predictCurrentRoute());
+
+  const runAiBriefing = async () => {
+    if (!boardStation || boardTrains.length === 0) return;
+    setAiBusy(true);
+    setAiSummary('');
+    try {
+      const res = await fetch('/api/ai-commute', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          station: boardStation,
+          trains: boardTrains,
+          reports,
+        }),
+      });
+      const data = await res.json();
+      setAiSummary(data.summary || data.error || 'No summary returned.');
+    } catch {
+      setAiSummary('Could not reach AI briefing service.');
+    } finally {
+      setAiBusy(false);
+    }
+  };
 
   const openDepartureBoard = async (stationName) => {
     setBoardStation(stationName);
+    setAiSummary('');
+    recordRouteCheck({ station: stationName });
+    setPredictedRoute(predictCurrentRoute());
     setBoardLoading(true);
     setBoardError(null);
     try {
@@ -1925,6 +1955,32 @@ function PhilwayMap() {
                 {st.replace(' Station', '').replace(' Street', ' St').replace(' University', '')}
               </button>
             ))}
+          </div>
+          
+          <div style={{ marginBottom: 8 }}>
+            {predictedRoute?.station && predictedRoute.station !== boardStation && (
+              <div style={{ fontSize: 10, color: '#bae6fd', background: 'rgba(14,165,233,0.12)', border: '1px solid rgba(14,165,233,0.3)', borderRadius: 7, padding: '5px 8px', marginBottom: 6 }}>
+                Usual route around now: <strong>{predictedRoute.station}</strong>{' '}
+                <button
+                  onClick={() => openDepartureBoard(predictedRoute.station)}
+                  style={{ background: 'none', border: 'none', color: '#38bdf8', fontWeight: 700, cursor: 'pointer', padding: 0, textDecoration: 'underline', fontSize: 10 }}
+                >
+                  Open
+                </button>
+              </div>
+            )}
+            <button
+              onClick={runAiBriefing}
+              disabled={aiBusy || boardLoading || boardTrains.length === 0}
+              style={{ width: '100%', background: 'rgba(139,92,246,0.22)', border: '1px solid rgba(139,92,246,0.5)', color: '#ddd6fe', padding: '6px 8px', borderRadius: 8, cursor: aiBusy ? 'wait' : 'pointer', fontSize: 11, fontWeight: 700 }}
+            >
+              {aiBusy ? 'Generating AI Briefing…' : 'AI Briefing on Next Trains'}
+            </button>
+            {aiSummary && (
+              <div style={{ marginTop: 6, fontSize: 11, lineHeight: 1.4, color: '#e2e8f0', background: 'rgba(139,92,246,0.12)', border: '1px solid rgba(139,92,246,0.3)', borderRadius: 8, padding: '7px 9px' }}>
+                {aiSummary}
+              </div>
+            )}
           </div>
           {boardLoading ? (
             <div style={{ fontSize: 12, color: '#94a3b8', padding: '12px 0' }}>Loading live SEPTA times…</div>
