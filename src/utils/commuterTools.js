@@ -96,3 +96,51 @@ export function haversineMiles([lon1, lat1], [lon2, lat2]) {
     Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
+
+function normalizeReport(item) {
+  if (!item) return null;
+  return {
+    id: item.id || `rep-${Date.now()}`,
+    lineTag: item.lineTag || item.line || 'SEPTA',
+    vehicleId: item.vehicleId || null,
+    status: item.status || item.type || 'Delay',
+    note: (item.note || '').trim().slice(0, 180),
+    createdAt: Number(item.createdAt) || Date.now(),
+  };
+}
+
+export async function fetchRemoteReports() {
+  const res = await fetch('/api/reports', { cache: 'no-store' });
+  if (!res.ok) throw new Error(`Reports GET failed: ${res.status}`);
+  const data = await res.json();
+  const cutoff = Date.now() - 3 * 60 * 60 * 1000;
+  const list = (Array.isArray(data?.reports) ? data.reports : [])
+    .map(normalizeReport)
+    .filter((r) => r && r.createdAt > cutoff)
+    .slice(0, 30);
+  localStorage.setItem(REPORTS_KEY, JSON.stringify(list));
+  return list;
+}
+
+export async function submitRemoteReport({ lineTag, vehicleId, status, note }) {
+  const payload = {
+    line: lineTag,
+    lineTag,
+    vehicleId: vehicleId || null,
+    type: status,
+    status,
+    note: (note || '').trim().slice(0, 180),
+  };
+  const res = await fetch('/api/reports', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) throw new Error(`Reports POST failed: ${res.status}`);
+  const data = await res.json();
+  const saved = normalizeReport(data?.report || payload);
+  const existing = loadLocalReports().filter((r) => r.id !== saved.id);
+  const next = [saved, ...existing].slice(0, 30);
+  localStorage.setItem(REPORTS_KEY, JSON.stringify(next));
+  return next;
+}
