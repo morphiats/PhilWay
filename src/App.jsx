@@ -154,6 +154,28 @@ function classifyDirection(vehicle) {
   return dot >= 0 ? 'Inbound' : 'Outbound';
 }
 
+
+function shortLineTag(line) {
+  if (!line) return 'RAIL';
+  const map = {
+    'Paoli/Thorndale': 'PAO',
+    'Lansdale/Doylestown': 'LAN',
+    'Wilmington/Newark': 'WIL',
+    'Warminster': 'WAR',
+    'Trenton': 'TRE',
+    'West Trenton': 'WTR',
+    'Media/Wawa': 'MED',
+    'Airport': 'AIR',
+    'Chestnut Hill East': 'CHE',
+    'Chestnut Hill West': 'CHW',
+    'Fox Chase': 'FOX',
+    'Manayunk/Norristown': 'NOR',
+    'Cynwyd': 'CYN',
+  };
+  if (map[line]) return map[line];
+  return line.replace(/[^A-Za-z0-9]/g, '').slice(0, 3).toUpperCase() || 'RAIL';
+}
+
 function getDelayStyle(lateMinutes) {
   if (lateMinutes >= 6) return { icon: 'consist-rail-late', color: '#ef4444', label: `${lateMinutes}m late` };
   if (lateMinutes >= 1) return { icon: 'consist-rail-warn', color: '#f59e0b', label: `${lateMinutes}m late` };
@@ -535,7 +557,7 @@ function PhilwayMap() {
           const meta = {
             id,
             group: 'RAIL',
-            tag: t.line || 'RAIL',
+            tag: shortLineTag(t.line),
             color: delayStyle.color,
             icon: delayStyle.icon,
             type: 'Regional Rail (Live)',
@@ -584,6 +606,7 @@ function PhilwayMap() {
           if (layer.id.includes('background')) map.setPaintProperty(layer.id, 'background-color', '#050912');
           else if (layer.type === 'fill' && layer.id.includes('water')) map.setPaintProperty(layer.id, 'fill-color', '#092b47');
           else if (layer.type === 'line' && (layer.id.includes('road') || layer.id.includes('street'))) map.setPaintProperty(layer.id, 'line-color', '#1e2f47');
+          else if (layer.id.includes('poi') || layer.id.includes('place_suburb')) map.setLayoutProperty(layer.id, 'visibility', 'none');
         } catch {}
       }
 
@@ -659,8 +682,8 @@ function PhilwayMap() {
         id: 'septa-vehicles-tag',
         type: 'symbol',
         source: 'septa-vehicles',
-        minzoom: 13.5,
-        layout: { 'text-field': ['get', 'tag'], 'text-size': 11, 'text-offset': [0, -3.4], 'text-allow-overlap': true },
+        minzoom: 14.0,
+        layout: { 'text-field': ['get', 'tag'], 'text-size': 10, 'text-offset': [0, -3.1], 'text-allow-overlap': false, 'text-ignore-placement': false },
         paint: { 'text-color': '#ffffff', 'text-halo-color': '#050912', 'text-halo-width': 2 },
       });
 
@@ -726,7 +749,7 @@ function PhilwayMap() {
     <div style={{ width: '100%', height: '100vh', position: 'relative', overflow: 'hidden', background: '#050912', color: '#f8fafc', fontFamily: 'system-ui, sans-serif' }}>
       <div ref={mapContainerRef} style={{ width: '100%', height: '100%' }} />
 
-      <div style={{ position: 'absolute', top: 14, left: 14, right: 14, display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'flex-start', justifyContent: 'space-between', pointerEvents: 'none' }}>
+      <div style={{ position: 'absolute', top: 12, left: 12, right: 12, display: 'flex', gap: 8, alignItems: 'flex-start', justifyContent: 'space-between', pointerEvents: 'none' }}>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
           <div style={{ pointerEvents: 'auto', display: 'flex', gap: 8, alignItems: 'center', background: 'rgba(10,16,30,0.88)', backdropFilter: 'blur(10px)', padding: '8px 12px', borderRadius: 12, border: '1px solid rgba(148,163,184,0.2)' }}>
             <Compass size={16} color="#38bdf8" />
@@ -840,7 +863,7 @@ function PhilwayMap() {
         <button
           onClick={copyViewLink}
           title="Copy shareable view link"
-          style={{ pointerEvents: 'auto', display: 'flex', alignItems: 'center', gap: 6, background: 'rgba(10,16,30,0.88)', color: '#e2e8f0', border: '1px solid rgba(148,163,184,0.25)', padding: '8px 12px', borderRadius: 10, cursor: 'pointer', fontSize: 12 }}
+          style={{ pointerEvents: 'auto', display: 'flex', alignItems: 'center', gap: 6, background: 'rgba(10,16,30,0.88)', color: '#e2e8f0', border: '1px solid rgba(148,163,184,0.25)', padding: '7px 11px', borderRadius: 10, cursor: 'pointer', fontSize: 12, whiteSpace: 'nowrap', flexShrink: 0 }}
         >
           {copied ? <Check size={14} color="#34d399" /> : <Copy size={14} />}
           {copied ? 'Copied' : 'Copy Link'}
