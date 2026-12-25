@@ -517,7 +517,8 @@ function PhilwayMap() {
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
           <div style={{ pointerEvents: 'auto', display: 'flex', gap: 8, alignItems: 'center', background: 'rgba(10,16,30,0.88)', backdropFilter: 'blur(10px)', padding: '8px 12px', borderRadius: 12, border: '1px solid rgba(148,163,184,0.2)' }}>
             <Compass size={16} color="#38bdf8" />
-            <strong style={{ fontSize: 13, letterSpacing: '0.04em' }}>PHILWAY</strong>
+            <strong style={{ fontSize: 13, letterSpacing: '0.04em' }}>
+PhilWay</strong>
             <span style={{ fontSize: 11, padding: '2px 7px', borderRadius: 99, background: 'rgba(56,189,248,0.2)', color: '#38bdf8', display: 'flex', alignItems: 'center', gap: 4 }}>
               <Radio size={11} />
               {status.mode.toUpperCase()} · {status.count}
