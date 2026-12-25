@@ -1,7 +1,7 @@
 import { Component, useEffect, useMemo, useRef, useState } from 'react';
 import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { Radio, X, Compass, Crosshair, Copy, Check, TrainFront, Search, Volume2, VolumeX, Bike, Zap } from 'lucide-react';
+import { Radio, X, Compass, Crosshair, Copy, Check, TrainFront, Search, Volume2, VolumeX, Bike, Zap, Navigation } from 'lucide-react';
 import { haversineKm } from './lib/geo.js';
 
 const PHILLY_CENTER = [-75.163604, 39.952583];
@@ -87,6 +87,141 @@ const BUS_23_PATH = [
   [-75.1575, 39.982],
   [-75.1552, 40.012],
 ];
+
+
+const DESTINATIONS = [
+  {
+    id: 'west-philly',
+    name: 'West Philly / University City',
+    aliases: ['west philly', 'west philadelphia', 'university city', 'ucity', 'upenn', 'penn', 'drexel', '40th', '34th', 'baltimore ave', 'spruce hill'],
+    coords: [-75.1995, 39.9538],
+    hubName: '30th St / 34th & Market',
+    hubCoords: [-75.182, 39.9557],
+    recommended: [
+      { badge: 'L1', color: '#00c8ff', text: 'Take Market-Frankford Line (L1) westbound to 34th St or 40th St' },
+      { badge: '10/34', color: '#22c55e', text: 'Or board Subway-Surface Trolley 10 or 34 westbound from 13th/15th St' },
+      { badge: '21/42', color: '#a855f7', text: 'Bus alternative: Route 21 (Walnut) or Route 42 (Spruce) westbound' },
+    ],
+  },
+  {
+    id: '30th-st',
+    name: '30th St Station',
+    aliases: ['30th', '30th st', '30th street', 'amtrak', 'gray 30th'],
+    coords: [-75.182, 39.9557],
+    hubName: '30th St Station',
+    hubCoords: [-75.182, 39.9557],
+    recommended: [
+      { badge: 'L1', color: '#00c8ff', text: 'Take Market-Frankford Line (L1) to 30th St Station' },
+      { badge: 'RAIL', color: '#38bdf8', text: 'Any SEPTA Regional Rail line via Center City stops at 30th St' },
+    ],
+  },
+  {
+    id: 'temple',
+    name: 'Temple University',
+    aliases: ['temple', 'temple university', 'north philly', 'cecil b moore', 'liacouras'],
+    coords: [-75.1496, 39.9815],
+    hubName: 'Cecil B. Moore / Temple Regional Rail',
+    hubCoords: [-75.1496, 39.9815],
+    recommended: [
+      { badge: 'B1', color: '#ff8a00', text: 'Take Broad Street Line (B1) northbound to Cecil B. Moore Station' },
+      { badge: 'RAIL', color: '#38bdf8', text: 'Or take Regional Rail (Lansdale, Warminster, Trenton, Fox Chase) to Temple Univ.' },
+      { badge: '23/47', color: '#a855f7', text: 'Bus alternative: Route 23 (11th St) or Route 47 (8th St) northbound' },
+    ],
+  },
+  {
+    id: 'city-hall',
+    name: 'City Hall / Center City',
+    aliases: ['city hall', 'center city', '15th st', 'dilworth', 'downtown'],
+    coords: [-75.1636, 39.9526],
+    hubName: 'City Hall / 15th St Hub',
+    hubCoords: [-75.1636, 39.9526],
+    recommended: [
+      { badge: 'L1/B1', color: '#00c8ff', text: 'Free interchange between Market-Frankford (L1) & Broad St Line (B1)' },
+      { badge: 'RAIL', color: '#38bdf8', text: '1-block underground concourse walk from Suburban Station' },
+    ],
+  },
+  {
+    id: 'rittenhouse',
+    name: 'Rittenhouse Square',
+    aliases: ['rittenhouse', 'rittenhouse square', '18th and walnut', '19th and walnut'],
+    coords: [-75.1718, 39.9495],
+    hubName: '15th-16th & Locust / Walnut',
+    hubCoords: [-75.1675, 39.9492],
+    recommended: [
+      { badge: '21/42', color: '#a855f7', text: 'Take Route 21 (Walnut) or Route 42 (Spruce) directly to 18th/19th St' },
+      { badge: 'B1', color: '#ff8a00', text: 'Or take Broad Street Line (B1) to Walnut-Locust & walk 4 blocks west' },
+    ],
+  },
+  {
+    id: 'old-city',
+    name: 'Old City / Penn’s Landing',
+    aliases: ['old city', 'penns landing', "penn's landing", 'waterfront', '2nd st', 'independence hall', 'liberty bell'],
+    coords: [-75.1432, 39.9496],
+    hubName: '2nd St Station (L1)',
+    hubCoords: [-75.1438, 39.9511],
+    recommended: [
+      { badge: 'L1', color: '#00c8ff', text: 'Take Market-Frankford Line (L1) eastbound to 2nd St Station' },
+      { badge: '21/42', color: '#a855f7', text: 'Or ride Route 21 / 42 Bus eastbound to Front & Chestnut / Penn’s Landing' },
+    ],
+  },
+  {
+    id: 'fishtown',
+    name: 'Fishtown / Frankford Ave',
+    aliases: ['fishtown', 'girard', 'berks', 'frankford ave', 'northern liberties'],
+    coords: [-75.1342, 39.9692],
+    hubName: 'Girard or Berks Station (L1)',
+    hubCoords: [-75.1361, 39.9691],
+    recommended: [
+      { badge: 'L1', color: '#00c8ff', text: 'Take Market-Frankford Line (L1) eastbound to Girard or Berks Station' },
+    ],
+  },
+  {
+    id: 'south-philly',
+    name: 'South Philly / Stadium District',
+    aliases: ['south philly', 'stadium', 'nrg', 'lincoln financial', 'citizens bank', 'wells fargo', 'passyunk', 'italian market'],
+    coords: [-75.1719, 39.9068],
+    hubName: 'NRG Station / Tasker-Morris (B1)',
+    hubCoords: [-75.1719, 39.9068],
+    recommended: [
+      { badge: 'B1', color: '#ff8a00', text: 'Take Broad Street Line (B1) southbound to Tasker-Morris or NRG Station' },
+      { badge: '47', color: '#a855f7', text: 'Or take Route 47 Bus southbound via 7th St to South Philly' },
+    ],
+  },
+  {
+    id: 'airport',
+    name: 'Philadelphia Intl. Airport (PHL)',
+    aliases: ['airport', 'phl', 'terminal'],
+    coords: [-75.2424, 39.8744],
+    hubName: 'Airport Terminals A–F',
+    hubCoords: [-75.2424, 39.8744],
+    recommended: [
+      { badge: 'AIR', color: '#38bdf8', text: 'Board SEPTA Airport Line Regional Rail from Jefferson, Suburban, or 30th St (~25 min)' },
+    ],
+  },
+];
+
+function parseDirectionQuery(raw) {
+  const cleaned = raw.trim().toLowerCase();
+  if (!cleaned) return null;
+  const stripped = cleaned
+    .replace(/^(how do i get to|how to get to|directions to|route to|take me to|get me to|go to|navigate to|way to)\s+/i, '')
+    .replace(/[?.!]+$/g, '')
+    .trim();
+
+  const isExplicitPhrase = /^(how do i get to|how to get to|directions to|route to|take me to|get me to|go to|navigate to|way to)\b/i.test(cleaned);
+  if (!isExplicitPhrase && stripped.length < 4) return null;
+
+  for (const dest of DESTINATIONS) {
+    if (dest.aliases.some((a) => stripped.includes(a) || a.includes(stripped))) {
+      return dest;
+    }
+  }
+  return null;
+}
+
+function isWithinGreaterPhilly([lon, lat]) {
+  return lon >= -75.65 && lon <= -74.70 && lat >= 39.75 && lat <= 40.30;
+}
 
 const ROUTE_DIRECTORY = [
   { id: 'L1', code: 'L1', group: 'L1', name: 'Market-Frankford Line', endpoints: '69th St TC ↔ Frankford TC', color: '#00c8ff', center: [-75.1636, 39.9526], zoom: 14.4 },
@@ -391,6 +526,8 @@ function PhilwayMap() {
   const [selectedStation, setSelectedStation] = useState(null);
   const [selectedEbike, setSelectedEbike] = useState(null);
   const [selectedEv, setSelectedEv] = useState(null);
+  const [activeDirections, setActiveDirections] = useState(null);
+  const [locatingDir, setLocatingDir] = useState(false);
   const [arrivals, setArrivals] = useState({ inbound: [], outbound: [] });
   const [followId, setFollowId] = useState(null);
   const followRef = useRef(null);
@@ -430,7 +567,8 @@ function PhilwayMap() {
 
   const searchResults = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return { routes: ROUTE_DIRECTORY.slice(0, 6), vehicles: [] };
+    const matchedDest = parseDirectionQuery(query);
+    if (!q) return { routes: ROUTE_DIRECTORY.slice(0, 6), vehicles: [], matchedDest: null };
 
     const routes = ROUTE_DIRECTORY.filter(
       (r) =>
@@ -449,7 +587,7 @@ function PhilwayMap() {
       )
       .slice(0, 5);
 
-    return { routes, vehicles };
+    return { routes, vehicles, matchedDest };
   }, [query, searchOpen]);
 
   const selectRoute = (route) => {
@@ -484,11 +622,99 @@ function PhilwayMap() {
     });
   };
 
+  
+  const drawDirectionsOnMap = (originCoords, dest) => {
+    const map = mapRef.current;
+    if (!map) return;
+    const coords = [originCoords, dest.hubCoords, dest.coords];
+    const geojson = {
+      type: 'FeatureCollection',
+      features: [
+        {
+          type: 'Feature',
+          geometry: { type: 'LineString', coordinates: coords },
+          properties: {},
+        },
+      ],
+    };
+    const pointsGeojson = {
+      type: 'FeatureCollection',
+      features: [
+        { type: 'Feature', geometry: { type: 'Point', coordinates: originCoords }, properties: { role: 'Origin' } },
+        { type: 'Feature', geometry: { type: 'Point', coordinates: dest.coords }, properties: { role: dest.name } },
+      ],
+    };
+    map.getSource('philway-directions')?.setData(geojson);
+    map.getSource('philway-direction-pins')?.setData(pointsGeojson);
+
+    const midLon = (originCoords[0] + dest.coords[0]) / 2;
+    const midLat = (originCoords[1] + dest.coords[1]) / 2;
+    const distKm = haversineKm(originCoords, dest.coords);
+    const zoom = distKm > 10 ? 11.8 : distKm > 4 ? 13.0 : 14.0;
+    map.flyTo({ center: [midLon, midLat], zoom, pitch: 52, bearing: -18, duration: 950 });
+  };
+
+  const clearDirections = () => {
+    setActiveDirections(null);
+    const map = mapRef.current;
+    map?.getSource('philway-directions')?.setData({ type: 'FeatureCollection', features: [] });
+    map?.getSource('philway-direction-pins')?.setData({ type: 'FeatureCollection', features: [] });
+  };
+
+  const startDirections = (dest) => {
+    setSearchOpen(false);
+    setSelected(null);
+    setSelectedStation(null);
+    setSelectedEbike(null);
+    setSelectedEv(null);
+    setFollowId(null);
+    setRouteFilter(null);
+    setFilter('ALL');
+    setQuery(`Directions to ${dest.name}`);
+    setLocatingDir(true);
+
+    const finalize = (originCoords, originLabel) => {
+      setLocatingDir(false);
+      const distKm = haversineKm(originCoords, dest.coords);
+      const walkMin = Math.max(2, Math.min(6, Math.round(distKm * 1.4)));
+      const transitMin = Math.max(4, Math.round((distKm / 26) * 60));
+      const totalMin = walkMin + transitMin;
+      setActiveDirections({
+        originLabel,
+        originCoords,
+        dest,
+        distKm: distKm.toFixed(1),
+        totalMin,
+      });
+      drawDirectionsOnMap(originCoords, dest);
+    };
+
+    if ('geolocation' in navigator) {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          const userCoords = [pos.coords.longitude, pos.coords.latitude];
+          if (isWithinGreaterPhilly(userCoords)) {
+            finalize(userCoords, 'Current GPS Location');
+          } else {
+            finalize([-75.1636, 39.9526], 'City Hall / 15th St (Outside Philly GPS)');
+          }
+        },
+        () => {
+          finalize([-75.1636, 39.9526], 'City Hall / 15th St (Default Origin)');
+        },
+        { enableHighAccuracy: true, timeout: 4500 }
+      );
+    } else {
+      finalize([-75.1636, 39.9526], 'City Hall / 15th St (Default Origin)');
+    }
+  };
+
   const clearSearch = () => {
     setQuery('');
     setRouteFilter(null);
     setFilter('ALL');
     setSearchOpen(false);
+    clearDirections();
   };
 
   const computeArrivals = (station) => {
@@ -758,6 +984,34 @@ function PhilwayMap() {
         );
       }
 
+      
+      map.addSource('philway-directions', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+      map.addLayer({
+        id: 'philway-directions-glow',
+        type: 'line',
+        source: 'philway-directions',
+        paint: { 'line-color': '#38bdf8', 'line-width': 11, 'line-opacity': 0.28 },
+      });
+      map.addLayer({
+        id: 'philway-directions-line',
+        type: 'line',
+        source: 'philway-directions',
+        paint: { 'line-color': '#38bdf8', 'line-width': 4.5, 'line-dasharray': [2, 1.2] },
+      });
+
+      map.addSource('philway-direction-pins', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+      map.addLayer({
+        id: 'philway-direction-pins-circle',
+        type: 'circle',
+        source: 'philway-direction-pins',
+        paint: {
+          'circle-radius': 8,
+          'circle-color': ['case', ['==', ['get', 'role'], 'Origin'], '#10b981', '#38bdf8'],
+          'circle-stroke-width': 2.5,
+          'circle-stroke-color': '#050912',
+        },
+      });
+
       map.addSource('septa-corridors', { type: 'geojson', data: CORRIDORS_GEOJSON });
       map.addLayer({ id: 'septa-corridors-line', type: 'line', source: 'septa-corridors', paint: { 'line-color': ['get', 'color'], 'line-width': 3, 'line-opacity': 0.4 } });
 
@@ -1014,7 +1268,15 @@ function PhilwayMap() {
                   setSearchOpen(true);
                   if (!e.target.value.trim()) setRouteFilter(null);
                 }}
-                placeholder="Search line or bus (L1, 21, 47, Paoli)..."
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && searchResults.matchedDest) {
+                    e.preventDefault();
+                    startDirections(searchResults.matchedDest);
+                  } else if (e.key === 'Escape') {
+                    setSearchOpen(false);
+                  }
+                }}
+                placeholder="Search line, bus, or 'how do I get to West Philly'..."
                 style={{ flex: 1, background: 'transparent', border: 'none', outline: 'none', color: '#f8fafc', fontSize: 12 }}
               />
               {(query || routeFilter) && (
@@ -1026,6 +1288,28 @@ function PhilwayMap() {
 
             {searchOpen && (
               <div style={{ position: 'absolute', top: 40, left: 0, right: 0, background: 'rgba(10,16,30,0.96)', backdropFilter: 'blur(12px)', borderRadius: 12, border: '1px solid rgba(148,163,184,0.25)', padding: 6, zIndex: 30, maxHeight: 300, overflowY: 'auto' }}>
+                
+                {searchResults.matchedDest && (
+                  <div style={{ marginBottom: 6, paddingBottom: 6, borderBottom: '1px solid rgba(148,163,184,0.18)' }}>
+                    <div style={{ fontSize: 10, textTransform: 'uppercase', letterSpacing: '0.06em', color: '#38bdf8', padding: '4px 8px', fontWeight: 700 }}>
+                      Transit Directions from Current Location
+                    </div>
+                    <button
+                      onClick={() => startDirections(searchResults.matchedDest)}
+                      style={{ width: '100%', textAlign: 'left', background: 'rgba(56,189,248,0.14)', border: '1px solid rgba(56,189,248,0.45)', color: '#f8fafc', padding: '8px 10px', borderRadius: 9, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <Navigation size={15} color="#38bdf8" />
+                        <div>
+                          <div style={{ fontSize: 12, fontWeight: 700 }}>Directions to {searchResults.matchedDest.name}</div>
+                          <div style={{ fontSize: 10, color: '#94a3b8' }}>From current location · SEPTA + Walk</div>
+                        </div>
+                      </div>
+                      <span style={{ fontSize: 10, fontWeight: 700, color: '#38bdf8' }}>GO →</span>
+                    </button>
+                  </div>
+                )}
+
                 <div style={{ fontSize: 10, textTransform: 'uppercase', letterSpacing: '0.06em', color: '#94a3b8', padding: '4px 8px' }}>Lines & Buses</div>
                 {searchResults.routes.length === 0 && searchResults.vehicles.length === 0 && (
                   <div style={{ fontSize: 12, color: '#94a3b8', padding: '8px' }}>No matching line or bus</div>
@@ -1174,6 +1458,39 @@ function PhilwayMap() {
       )}
 
 
+
+
+      {(locatingDir || activeDirections) && (
+        <div style={{ position: 'absolute', bottom: 20, left: 20, width: 320, background: 'rgba(10,16,30,0.95)', backdropFilter: 'blur(12px)', padding: 14, borderRadius: 14, border: '1px solid #38bdf8', zIndex: 25 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <Navigation size={14} color="#38bdf8" />
+              <span style={{ fontSize: 10, textTransform: 'uppercase', letterSpacing: '0.06em', color: '#38bdf8', fontWeight: 700 }}>
+                {locatingDir ? 'Locating...' : `Transit Route · ~${activeDirections.totalMin} min (${activeDirections.distKm} km)`}
+              </span>
+            </div>
+            <button onClick={clearDirections} style={{ background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer' }}><X size={15} /></button>
+          </div>
+          {locatingDir ? (
+            <div style={{ fontSize: 12, color: '#cbd5e1', padding: '8px 0' }}>Checking current location...</div>
+          ) : (
+            <>
+              <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 2 }}>To {activeDirections.dest.name}</div>
+              <div style={{ fontSize: 11, color: '#34d399', marginBottom: 10 }}>From: {activeDirections.originLabel}</div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                {activeDirections.dest.recommended.map((step, idx) => (
+                  <div key={idx} style={{ display: 'flex', alignItems: 'flex-start', gap: 8, background: 'rgba(30,41,59,0.65)', padding: '7px 9px', borderRadius: 9 }}>
+                    <span style={{ fontSize: 10, fontWeight: 800, padding: '2px 6px', borderRadius: 5, color: step.color, border: `1px solid ${step.color}`, whiteSpace: 'nowrap', marginTop: 1 }}>
+                      {step.badge}
+                    </span>
+                    <span style={{ fontSize: 11, color: '#e2e8f0', lineHeight: 1.35 }}>{step.text}</span>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+        </div>
+      )}
 
       {selectedEv && (
         <div style={{ position: 'absolute', bottom: 20, left: 20, width: 280, background: 'rgba(10,16,30,0.93)', backdropFilter: 'blur(12px)', padding: 14, borderRadius: 14, border: '1px solid #facc15' }}>
