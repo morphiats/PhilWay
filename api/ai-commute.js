@@ -32,6 +32,12 @@ export default async function handler(req, res) {
     );
 
     const data = await response.json();
+    if (!response.ok) {
+      return res.status(response.status).json({
+        error: data?.error?.message || `Gemini HTTP ${response.status}`,
+      });
+    }
+
     const text =
       data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim() ||
       'Live train data is loaded, but no summary could be generated right now.';
