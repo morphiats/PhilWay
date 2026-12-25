@@ -1,6 +1,6 @@
 import { recordRouteCheck, predictCurrentRoute } from './utils/routeLearning';
 import { fetchStationArrivals } from './utils/septaSchedule';
-import { shareRideViaText, downloadCommuteICS, loadLocalReports, saveLocalReport, haversineMiles } from './utils/commuterTools';
+import { shareRideViaText, downloadCommuteICS, loadLocalReports, saveLocalReport, fetchRemoteReports, submitRemoteReport, haversineMiles } from './utils/commuterTools';
 import { Component, useEffect, useMemo, useRef, useState } from 'react';
 import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
@@ -682,6 +682,9 @@ function PhilwayMap() {
   const [showAlertsModal, setShowAlertsModal] = useState(false);
   const [alertsTab, setAlertsTab] = useState('reports');
   const [reports, setReports] = useState(() => loadLocalReports());
+  useEffect(() => {
+    fetchRemoteReports().then(setReports).catch(() => {});
+  }, []);
   const [repLine, setRepLine] = useState('L1');
   const [repStatus, setRepStatus] = useState('Delayed');
   const [repNote, setRepNote] = useState('');
@@ -1603,13 +1606,15 @@ function PhilwayMap() {
 
   const submitReport = (e) => {
     e.preventDefault();
-    const next = saveLocalReport({
+    const payload = {
       lineTag: repLine,
       vehicleId: selected?.id || null,
       status: repStatus,
       note: repNote,
-    });
+    };
+    const next = saveLocalReport(payload);
     setReports(next);
+    submitRemoteReport(payload).then(setReports).catch(() => {});
     setRepNote('');
   };
 
