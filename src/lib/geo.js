@@ -1,23 +1,36 @@
-import * as THREE from 'three';
+export function snapToPolyline(point, polyline) {
+  if (!Array.isArray(polyline) || polyline.length < 2) return point;
+  const [px, py] = point;
+  let best = point;
+  let bestDistSq = Infinity;
 
-export const ORIGIN_LAT = 39.952583; // Philadelphia City Hall
-export const ORIGIN_LON = -75.163604;
-
-const METERS_PER_DEG_LAT = 111035;
-const METERS_PER_DEG_LON = 111320 * Math.cos((ORIGIN_LAT * Math.PI) / 180);
-export const SCALE = 0.05; // 1 Three.js unit = 20 meters
-
-export function latLonToScene(lat, lon, elevationY = 0) {
-  const x = (lon - ORIGIN_LON) * METERS_PER_DEG_LON * SCALE;
-  const z = -(lat - ORIGIN_LAT) * METERS_PER_DEG_LAT * SCALE; // North is -Z
-  return new THREE.Vector3(x, elevationY, z);
+  for (let i = 0; i < polyline.length - 1; i++) {
+    const [ax, ay] = polyline[i];
+    const [bx, by] = polyline[i + 1];
+    const dx = bx - ax;
+    const dy = by - ay;
+    const lenSq = dx * dx + dy * dy;
+    const t = lenSq === 0 ? 0 : Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / lenSq));
+    const cx = ax + t * dx;
+    const cy = ay + t * dy;
+    const distSq = (px - cx) * (px - cx) + (py - cy) * (py - cy);
+    if (distSq < bestDistSq) {
+      bestDistSq = distSq;
+      best = [cx, cy];
+    }
+  }
+  return best;
 }
 
-export const STATIONS = [
-  { id: 'city-hall', name: 'City Hall / 15th St', lat: 39.952583, lon: -75.163604, y: -0.4 },
-  { id: 'suburban', name: 'Suburban Station', lat: 39.9539, lon: -75.1678, y: -0.8 },
-  { id: 'jefferson', name: 'Jefferson Station', lat: 39.9524, lon: -75.1582, y: -0.8 },
-  { id: '30th-st', name: '30th St Station', lat: 39.9557, lon: -75.1820, y: 0.2 },
-  { id: '8th-st', name: '8th & Market', lat: 39.9519, lon: -75.1538, y: -0.4 },
-  { id: 'temple', name: 'Temple University', lat: 39.9815, lon: -75.1496, y: 0.2 },
-];
+export function haversineKm(a, b) {
+  const [lon1, lat1] = a;
+  const [lon2, lat2] = b;
+  const R = 6371;
+  const toRad = (d) => (d * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const h =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
