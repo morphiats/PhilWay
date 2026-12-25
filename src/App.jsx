@@ -343,7 +343,6 @@ function createCityAmbience() {
   master.gain.value = 0;
   master.connect(ctx.destination);
 
-  // Generate 3s looping brown/pink-ish noise buffer for warm urban hum
   const bufferSize = ctx.sampleRate * 3;
   const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
   const data = buffer.getChannelData(0);
@@ -355,7 +354,7 @@ function createCityAmbience() {
     data[i] *= 2.8;
   }
 
-  // Layer 1: Low distant city traffic / subway rumble
+  // Layer 1: Traffic / subway rumble
   const rumble = ctx.createBufferSource();
   rumble.buffer = buffer;
   rumble.loop = true;
@@ -367,7 +366,7 @@ function createCityAmbience() {
   rumble.connect(rumbleFilter).connect(rumbleGain).connect(master);
   rumble.start();
 
-  // Layer 2: Soft street air / distant breeze with slow swell
+  // Layer 2: Street air / breeze
   const air = ctx.createBufferSource();
   air.buffer = buffer;
   air.loop = true;
@@ -380,7 +379,7 @@ function createCityAmbience() {
 
   const lfo = ctx.createOscillator();
   const lfoGain = ctx.createGain();
-  lfo.frequency.value = 0.09; // ~11s breathing cycle
+  lfo.frequency.value = 0.09;
   lfoGain.gain.value = 0.025;
   lfo.connect(lfoGain).connect(airGain.gain);
   lfo.start();
@@ -388,19 +387,59 @@ function createCityAmbience() {
   air.connect(airFilter).connect(airGain).connect(master);
   air.start();
 
+  // Layer 3: Subtle morning chime (day) or calm low drone (night)
+  const chimeGain = ctx.createGain();
+  chimeGain.gain.value = 0;
+  chimeGain.connect(master);
+
+  const drone = ctx.createOscillator();
+  drone.type = 'sine';
+  drone.frequency.value = 64;
+  const droneGain = ctx.createGain();
+  droneGain.gain.value = 0.015;
+  drone.connect(droneGain).connect(master);
+  drone.start();
+
+  let currentPeriod = 'day';
+  const chimeTimer = setInterval(() => {
+    if (currentPeriod !== 'day' || ctx.state !== 'running') return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const env = ctx.createGain();
+    const notes = [880, 1046.5, 1174.66, 1318.5];
+    osc.type = 'sine';
+    osc.frequency.value = notes[Math.floor(Math.random() * notes.length)];
+    env.gain.setValueAtTime(0.0001, now);
+    env.gain.exponentialRampToValueAtTime(0.018, now + 0.12);
+    env.gain.exponentialRampToValueAtTime(0.0001, now + 1.8);
+    osc.connect(env).connect(chimeGain);
+    osc.start(now);
+    osc.stop(now + 1.9);
+  }, 5500);
+
   return {
-    setEnabled(enabled) {
+    applyProfile(period, enabled) {
+      currentPeriod = period;
       if (enabled && ctx.state === 'suspended') ctx.resume();
       const now = ctx.currentTime;
+      const isDay = period === 'day';
+
+      rumbleFilter.frequency.setTargetAtTime(isDay ? 240 : 125, now, 0.5);
+      rumbleGain.gain.setTargetAtTime(isDay ? 0.25 : 0.21, now, 0.5);
+      airFilter.frequency.setTargetAtTime(isDay ? 780 : 310, now, 0.5);
+      airGain.gain.setTargetAtTime(isDay ? 0.065 : 0.022, now, 0.5);
+      chimeGain.gain.setTargetAtTime(isDay ? 0.7 : 0, now, 0.4);
+      droneGain.gain.setTargetAtTime(isDay ? 0.006 : 0.032, now, 0.6);
+
       master.gain.cancelScheduledValues(now);
       master.gain.setTargetAtTime(enabled ? 0.85 : 0, now, 0.35);
     },
     destroy() {
-      try { rumble.stop(); air.stop(); lfo.stop(); ctx.close(); } catch {}
+      clearInterval(chimeTimer);
+      try { rumble.stop(); air.stop(); lfo.stop(); drone.stop(); ctx.close(); } catch {}
     },
   };
 }
-
 function shortLineTag(line) {
   if (!line) return 'RAIL';
   const map = {
@@ -621,6 +660,7 @@ function PhilwayMap() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const [audioOn, setAudioOn] = useState(false);
+  const [audioMode, setAudioMode] = useState('auto');
   const audioRef = useRef(null);
   const [status, setStatus] = useState({ mode: 'virtual', count: VIRTUAL_FLEET.length });
 
@@ -1339,13 +1379,30 @@ function PhilwayMap() {
     };
   }, []);
 
+  
+  const getEffectivePeriod = (mode) => {
+    if (mode === 'day' || mode === 'night') return mode;
+    const hour = new Date().getHours();
+    return hour >= 5 && hour < 18 ? 'day' : 'night';
+  };
+
   const toggleAudio = () => {
     if (!audioRef.current) {
       audioRef.current = createCityAmbience();
     }
     const next = !audioOn;
-    audioRef.current?.setEnabled(next);
+    audioRef.current?.applyProfile(getEffectivePeriod(audioMode), next);
     setAudioOn(next);
+  };
+
+  const cycleAudioMode = () => {
+    const order = ['auto', 'day', 'night'];
+    const nextMode = order[(order.indexOf(audioMode) + 1) % order.length];
+    setAudioMode(nextMode);
+    if (!audioRef.current) {
+      audioRef.current = createCityAmbience();
+    }
+    audioRef.current?.applyProfile(getEffectivePeriod(nextMode), audioOn);
   };
 
   const copyViewLink = () => {
@@ -1522,6 +1579,24 @@ function PhilwayMap() {
           >
             {audioOn ? <Volume2 size={14} /> : <VolumeX size={14} />}
             {audioOn ? 'City Audio' : 'Muted'}
+          </button>
+          <button
+            onClick={cycleAudioMode}
+            title="Switch between Auto, Morning/Day, and Night soundscapes"
+            style={{
+              pointerEvents: 'auto',
+              background: 'rgba(10,16,30,0.88)',
+              color: getEffectivePeriod(audioMode) === 'day' ? '#fde047' : '#93c5fd',
+              border: '1px solid rgba(148,163,184,0.25)',
+              padding: '7px 9px',
+              borderRadius: 10,
+              cursor: 'pointer',
+              fontSize: 11,
+              fontWeight: 700,
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {audioMode === 'auto' ? `AUTO (${getEffectivePeriod('auto').toUpperCase()})` : audioMode.toUpperCase()}
           </button>
 
           <button
