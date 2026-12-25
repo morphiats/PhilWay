@@ -660,7 +660,6 @@ function PhilwayMap() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const [audioOn, setAudioOn] = useState(false);
-  const [audioMode, setAudioMode] = useState('auto');
   const audioRef = useRef(null);
   const [status, setStatus] = useState({ mode: 'virtual', count: VIRTUAL_FLEET.length });
 
@@ -1380,29 +1379,26 @@ function PhilwayMap() {
   }, []);
 
   
-  const getEffectivePeriod = (mode) => {
-    if (mode === 'day' || mode === 'night') return mode;
+  const getCurrentPeriod = () => {
     const hour = new Date().getHours();
     return hour >= 5 && hour < 18 ? 'day' : 'night';
   };
+
+  useEffect(() => {
+    if (!audioOn) return;
+    const id = setInterval(() => {
+      audioRef.current?.applyProfile(getCurrentPeriod(), true);
+    }, 60000);
+    return () => clearInterval(id);
+  }, [audioOn]);
 
   const toggleAudio = () => {
     if (!audioRef.current) {
       audioRef.current = createCityAmbience();
     }
     const next = !audioOn;
-    audioRef.current?.applyProfile(getEffectivePeriod(audioMode), next);
+    audioRef.current?.applyProfile(getCurrentPeriod(), next);
     setAudioOn(next);
-  };
-
-  const cycleAudioMode = () => {
-    const order = ['auto', 'day', 'night'];
-    const nextMode = order[(order.indexOf(audioMode) + 1) % order.length];
-    setAudioMode(nextMode);
-    if (!audioRef.current) {
-      audioRef.current = createCityAmbience();
-    }
-    audioRef.current?.applyProfile(getEffectivePeriod(nextMode), audioOn);
   };
 
   const copyViewLink = () => {
@@ -1579,24 +1575,6 @@ function PhilwayMap() {
           >
             {audioOn ? <Volume2 size={14} /> : <VolumeX size={14} />}
             {audioOn ? 'City Audio' : 'Muted'}
-          </button>
-          <button
-            onClick={cycleAudioMode}
-            title="Switch between Auto, Morning/Day, and Night soundscapes"
-            style={{
-              pointerEvents: 'auto',
-              background: 'rgba(10,16,30,0.88)',
-              color: getEffectivePeriod(audioMode) === 'day' ? '#fde047' : '#93c5fd',
-              border: '1px solid rgba(148,163,184,0.25)',
-              padding: '7px 9px',
-              borderRadius: 10,
-              cursor: 'pointer',
-              fontSize: 11,
-              fontWeight: 700,
-              whiteSpace: 'nowrap',
-            }}
-          >
-            {audioMode === 'auto' ? `AUTO (${getEffectivePeriod('auto').toUpperCase()})` : audioMode.toUpperCase()}
           </button>
 
           <button
