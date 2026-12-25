@@ -428,53 +428,135 @@ function getDelayStyle(lateMinutes) {
   return { icon: 'consist-rail-ok', color: '#10b981', label: 'On time' };
 }
 
-function createConsistIconImage(accentHex) {
-  const width = 64;
-  const height = 168;
+function createVehicleIconImage(accentHex, kind = 'rail') {
+  const width = 76;
+  const height = 184;
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
   const ctx = canvas.getContext('2d');
+  const cx = width / 2;
 
-  ctx.shadowColor = accentHex;
-  ctx.shadowBlur = 16;
-
-  ctx.fillStyle = '#f8fafc';
-  ctx.strokeStyle = accentHex;
-  ctx.lineWidth = 3;
+  // Soft ground shadow so vehicles anchor onto the 3D streets
+  ctx.save();
+  ctx.fillStyle = 'rgba(2, 6, 23, 0.55)';
   ctx.beginPath();
-  ctx.moveTo(32, 8);
-  ctx.lineTo(46, 34);
-  ctx.lineTo(46, 62);
-  ctx.lineTo(18, 62);
-  ctx.lineTo(18, 34);
-  ctx.closePath();
+  ctx.ellipse(cx + 3, 98, kind === 'bus' ? 17 : 14, kind === 'bus' ? 54 : 74, 0, 0, Math.PI * 2);
   ctx.fill();
-  ctx.stroke();
+  ctx.restore();
 
-  ctx.shadowBlur = 14;
-  ctx.shadowColor = '#fef08a';
-  ctx.fillStyle = '#fef08a';
-  ctx.beginPath();
-  ctx.arc(32, 24, 5.5, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.shadowBlur = 8;
-  ctx.shadowColor = accentHex;
-  [66, 98, 130].forEach((y, i) => {
-    ctx.globalAlpha = 1 - i * 0.22;
+  if (kind === 'bus') {
+    // Transit bus / coach: wider rounded chassis + roof HVAC pods
+    ctx.shadowColor = accentHex;
+    ctx.shadowBlur = 16;
     ctx.fillStyle = '#0f172a';
     ctx.strokeStyle = accentHex;
-    ctx.lineWidth = 2.5;
+    ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.roundRect(20, y, 24, 26, 5);
+    ctx.roundRect(cx - 16, 38, 32, 112, 10);
     ctx.fill();
     ctx.stroke();
-    ctx.fillStyle = accentHex;
-    ctx.fillRect(25, y + 6, 14, 5);
-  });
 
-  ctx.globalAlpha = 1;
+    // Windshield & dual LED beams
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = '#e2e8f0';
+    ctx.beginPath();
+    ctx.roundRect(cx - 12, 43, 24, 14, 4);
+    ctx.fill();
+
+    ctx.shadowColor = '#fef08a';
+    ctx.shadowBlur = 10;
+    ctx.fillStyle = '#fef9c3';
+    ctx.beginPath();
+    ctx.arc(cx - 10, 40, 3.2, 0, Math.PI * 2);
+    ctx.arc(cx + 10, 40, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Roof AC pods & side window strip
+    ctx.shadowBlur = 8;
+    ctx.shadowColor = accentHex;
+    ctx.fillStyle = accentHex;
+    ctx.globalAlpha = 0.85;
+    ctx.fillRect(cx - 8, 66, 16, 18);
+    ctx.fillRect(cx - 8, 104, 16, 18);
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = 'rgba(248, 250, 252, 0.55)';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(cx - 13, 62, 26, 80);
+  } else if (kind === 'trolley') {
+    // Streetcar / trolley: slim body + center pantograph rail
+    ctx.shadowColor = accentHex;
+    ctx.shadowBlur = 15;
+    ctx.fillStyle = '#111827';
+    ctx.strokeStyle = accentHex;
+    ctx.lineWidth = 2.8;
+    ctx.beginPath();
+    ctx.roundRect(cx - 12, 28, 24, 128, 7);
+    ctx.fill();
+    ctx.stroke();
+
+    // Pantograph / overhead collector spine
+    ctx.strokeStyle = '#f8fafc';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(cx, 44);
+    ctx.lineTo(cx, 140);
+    ctx.moveTo(cx - 11, 92);
+    ctx.lineTo(cx + 11, 92);
+    ctx.stroke();
+
+    // Headlight
+    ctx.shadowColor = '#fef08a';
+    ctx.shadowBlur = 12;
+    ctx.fillStyle = '#fef08a';
+    ctx.beginPath();
+    ctx.arc(cx, 33, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    // Rapid transit / Regional Rail consist: aerodynamic nose + articulated cars
+    ctx.shadowColor = accentHex;
+    ctx.shadowBlur = 18;
+    ctx.fillStyle = '#f8fafc';
+    ctx.strokeStyle = accentHex;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(cx, 10);
+    ctx.lineTo(cx + 15, 38);
+    ctx.lineTo(cx + 15, 64);
+    ctx.lineTo(cx - 15, 64);
+    ctx.lineTo(cx - 15, 38);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.shadowColor = '#fef08a';
+    ctx.shadowBlur = 14;
+    ctx.fillStyle = '#fef08a';
+    ctx.beginPath();
+    ctx.arc(cx, 26, 5.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    [69, 102, 135].forEach((y, i) => {
+      ctx.globalAlpha = 1 - i * 0.18;
+      ctx.shadowColor = accentHex;
+      ctx.shadowBlur = 10;
+      ctx.fillStyle = '#0f172a';
+      ctx.strokeStyle = accentHex;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.roundRect(cx - 13, y, 26, 27, 5);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = accentHex;
+      ctx.fillRect(cx - 8, y + 6, 16, 4.5);
+      ctx.fillStyle = 'rgba(226, 232, 240, 0.7)';
+      ctx.fillRect(cx - 8, y + 14, 16, 5);
+    });
+    ctx.globalAlpha = 1;
+  }
+
   return { width, height, data: ctx.getImageData(0, 0, width, height).data };
 }
 
@@ -942,13 +1024,13 @@ function PhilwayMap() {
     };
 
     map.on('load', () => {
-      map.addImage('consist-l1', createConsistIconImage('#00c8ff'), { pixelRatio: 2 });
-      map.addImage('consist-b1', createConsistIconImage('#ff8a00'), { pixelRatio: 2 });
-      map.addImage('consist-rail-ok', createConsistIconImage('#10b981'), { pixelRatio: 2 });
-      map.addImage('consist-rail-warn', createConsistIconImage('#f59e0b'), { pixelRatio: 2 });
-      map.addImage('consist-rail-late', createConsistIconImage('#ef4444'), { pixelRatio: 2 });
-      map.addImage('trolley-car', createConsistIconImage('#22c55e'), { pixelRatio: 2 });
-      map.addImage('bus-coach', createConsistIconImage('#a855f7'), { pixelRatio: 2 });
+      map.addImage('consist-l1', createVehicleIconImage('#00c8ff', 'rail'), { pixelRatio: 2 });
+      map.addImage('consist-b1', createVehicleIconImage('#ff8a00', 'rail'), { pixelRatio: 2 });
+      map.addImage('consist-rail-ok', createVehicleIconImage('#10b981', 'rail'), { pixelRatio: 2 });
+      map.addImage('consist-rail-warn', createVehicleIconImage('#f59e0b', 'rail'), { pixelRatio: 2 });
+      map.addImage('consist-rail-late', createVehicleIconImage('#ef4444', 'rail'), { pixelRatio: 2 });
+      map.addImage('trolley-car', createVehicleIconImage('#22c55e', 'trolley'), { pixelRatio: 2 });
+      map.addImage('bus-coach', createVehicleIconImage('#a855f7', 'bus'), { pixelRatio: 2 });
 
       const layers = map.getStyle().layers || [];
       let labelLayerId;
@@ -1051,7 +1133,7 @@ function PhilwayMap() {
         source: 'septa-vehicles',
         layout: {
           'icon-image': ['get', 'icon'],
-          'icon-size': ['interpolate', ['linear'], ['zoom'], 10, 0.42, 13, 0.72, 15, 1.1],
+          'icon-size': ['interpolate', ['linear'], ['zoom'], 10, 0.52, 13, 0.85, 15, 1.24],
           'icon-rotate': ['get', 'bearing'],
           'icon-rotation-alignment': 'map',
           'icon-allow-overlap': true,
