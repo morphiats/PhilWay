@@ -1,7 +1,7 @@
 import { Component, useEffect, useMemo, useRef, useState } from 'react';
 import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { Radio, X, Compass, Crosshair, Copy, Check, TrainFront, Search } from 'lucide-react';
+import { Radio, X, Compass, Crosshair, Copy, Check, TrainFront, Search, Volume2, VolumeX } from 'lucide-react';
 import { haversineKm } from './lib/geo.js';
 
 const PHILLY_CENTER = [-75.163604, 39.952583];
@@ -155,6 +155,74 @@ function classifyDirection(vehicle) {
 }
 
 
+
+function createCityAmbience() {
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  if (!AudioCtx) return null;
+
+  const ctx = new AudioCtx();
+  const master = ctx.createGain();
+  master.gain.value = 0;
+  master.connect(ctx.destination);
+
+  // Generate 3s looping brown/pink-ish noise buffer for warm urban hum
+  const bufferSize = ctx.sampleRate * 3;
+  const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+  const data = buffer.getChannelData(0);
+  let lastOut = 0;
+  for (let i = 0; i < bufferSize; i++) {
+    const white = Math.random() * 2 - 1;
+    data[i] = (lastOut + 0.025 * white) / 1.025;
+    lastOut = data[i];
+    data[i] *= 2.8;
+  }
+
+  // Layer 1: Low distant city traffic / subway rumble
+  const rumble = ctx.createBufferSource();
+  rumble.buffer = buffer;
+  rumble.loop = true;
+  const rumbleFilter = ctx.createBiquadFilter();
+  rumbleFilter.type = 'lowpass';
+  rumbleFilter.frequency.value = 185;
+  const rumbleGain = ctx.createGain();
+  rumbleGain.gain.value = 0.24;
+  rumble.connect(rumbleFilter).connect(rumbleGain).connect(master);
+  rumble.start();
+
+  // Layer 2: Soft street air / distant breeze with slow swell
+  const air = ctx.createBufferSource();
+  air.buffer = buffer;
+  air.loop = true;
+  const airFilter = ctx.createBiquadFilter();
+  airFilter.type = 'bandpass';
+  airFilter.frequency.value = 520;
+  airFilter.Q.value = 0.7;
+  const airGain = ctx.createGain();
+  airGain.gain.value = 0.045;
+
+  const lfo = ctx.createOscillator();
+  const lfoGain = ctx.createGain();
+  lfo.frequency.value = 0.09; // ~11s breathing cycle
+  lfoGain.gain.value = 0.025;
+  lfo.connect(lfoGain).connect(airGain.gain);
+  lfo.start();
+
+  air.connect(airFilter).connect(airGain).connect(master);
+  air.start();
+
+  return {
+    setEnabled(enabled) {
+      if (enabled && ctx.state === 'suspended') ctx.resume();
+      const now = ctx.currentTime;
+      master.gain.cancelScheduledValues(now);
+      master.gain.setTargetAtTime(enabled ? 0.85 : 0, now, 0.35);
+    },
+    destroy() {
+      try { rumble.stop(); air.stop(); lfo.stop(); ctx.close(); } catch {}
+    },
+  };
+}
+
 function shortLineTag(line) {
   if (!line) return 'RAIL';
   const map = {
@@ -288,6 +356,8 @@ function PhilwayMap() {
   const [query, setQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [audioOn, setAudioOn] = useState(false);
+  const audioRef = useRef(null);
   const [status, setStatus] = useState({ mode: 'virtual', count: VIRTUAL_FLEET.length });
 
   useEffect(() => {
@@ -737,6 +807,22 @@ function PhilwayMap() {
     });
   };
 
+  useEffect(() => {
+    return () => {
+      audioRef.current?.destroy();
+      audioRef.current = null;
+    };
+  }, []);
+
+  const toggleAudio = () => {
+    if (!audioRef.current) {
+      audioRef.current = createCityAmbience();
+    }
+    const next = !audioOn;
+    audioRef.current?.setEnabled(next);
+    setAudioOn(next);
+  };
+
   const copyViewLink = () => {
     navigator.clipboard.writeText(window.location.href);
     setCopied(true);
@@ -860,14 +946,38 @@ function PhilwayMap() {
           </div>
         </div>
 
-        <button
-          onClick={copyViewLink}
-          title="Copy shareable view link"
-          style={{ pointerEvents: 'auto', display: 'flex', alignItems: 'center', gap: 6, background: 'rgba(10,16,30,0.88)', color: '#e2e8f0', border: '1px solid rgba(148,163,184,0.25)', padding: '7px 11px', borderRadius: 10, cursor: 'pointer', fontSize: 12, whiteSpace: 'nowrap', flexShrink: 0 }}
-        >
-          {copied ? <Check size={14} color="#34d399" /> : <Copy size={14} />}
-          {copied ? 'Copied' : 'Copy Link'}
-        </button>
+        <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexShrink: 0 }}>
+          <button
+            onClick={toggleAudio}
+            title={audioOn ? 'Mute city ambience' : 'Play city ambience'}
+            style={{
+              pointerEvents: 'auto',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 6,
+              background: audioOn ? 'rgba(56,189,248,0.22)' : 'rgba(10,16,30,0.88)',
+              color: audioOn ? '#38bdf8' : '#e2e8f0',
+              border: audioOn ? '1px solid #38bdf8' : '1px solid rgba(148,163,184,0.25)',
+              padding: '7px 11px',
+              borderRadius: 10,
+              cursor: 'pointer',
+              fontSize: 12,
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {audioOn ? <Volume2 size={14} /> : <VolumeX size={14} />}
+            {audioOn ? 'City Audio' : 'Muted'}
+          </button>
+
+          <button
+            onClick={copyViewLink}
+            title="Copy shareable view link"
+            style={{ pointerEvents: 'auto', display: 'flex', alignItems: 'center', gap: 6, background: 'rgba(10,16,30,0.88)', color: '#e2e8f0', border: '1px solid rgba(148,163,184,0.25)', padding: '7px 11px', borderRadius: 10, cursor: 'pointer', fontSize: 12, whiteSpace: 'nowrap', flexShrink: 0 }}
+          >
+            {copied ? <Check size={14} color="#34d399" /> : <Copy size={14} />}
+            {copied ? 'Copied' : 'Copy Link'}
+          </button>
+        </div>
       </div>
 
       {selected && (
