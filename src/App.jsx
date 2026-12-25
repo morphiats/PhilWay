@@ -675,6 +675,17 @@ function PhilwayMap() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const [audioOn, setAudioOn] = useState(false);
+  const [clockStr, setClockStr] = useState(() => new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }));
+  const [showAlertsModal, setShowAlertsModal] = useState(false);
+  const [alertsTab, setAlertsTab] = useState('reports');
+  const [reports, setReports] = useState(() => loadLocalReports());
+  const [repLine, setRepLine] = useState('L1');
+  const [repStatus, setRepStatus] = useState('Delayed');
+  const [repNote, setRepNote] = useState('');
+  const [alertLine, setAlertLine] = useState('L1');
+  const [alertLabel, setAlertLabel] = useState('Work Commute');
+  const [alertTime, setAlertTime] = useState('08:15');
+  const [nearMeBusy, setNearMeBusy] = useState(false);
   const audioRef = useRef(null);
   const [status, setStatus] = useState({ mode: 'virtual', count: VIRTUAL_FLEET.length });
 
@@ -1484,6 +1495,74 @@ function PhilwayMap() {
     return () => clearInterval(id);
   }, [audioOn]);
 
+  useEffect(() => {
+    const tick = () => setClockStr(new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }));
+    tick();
+    const id = setInterval(tick, 15000);
+    return () => clearInterval(id);
+  }, []);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const follow = params.get('follow');
+    if (follow && typeof setFollowId === 'function') {
+      setFollowId(follow);
+    }
+  }, []);
+
+  const handleNearMe = () => {
+    if (!navigator.geolocation) return;
+    setNearMeBusy(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setNearMeBusy(false);
+        const userCoords = [pos.coords.longitude, pos.coords.latitude];
+        const candidates = [
+          { id: 'st-suburban', name: 'Suburban Station', coords: [-75.1677, 39.9540], line: 'Regional Rail / L1' },
+          { id: 'st-jefferson', name: 'Jefferson Station', coords: [-75.1581, 39.9525], line: 'Regional Rail / L1' },
+          { id: 'st-30th', name: '30th Street Station', coords: [-75.1820, 39.9557], line: 'Regional Rail / L1' },
+          { id: 'st-cityhall', name: 'City Hall / 15th St', coords: [-75.1636, 39.9524], line: 'L1 / B1 / Trolley' },
+          { id: 'st-5th', name: '5th St / Independence Hall', coords: [-75.1489, 39.9513], line: 'L1' },
+          { id: 'st-temple', name: 'Temple University', coords: [-75.1496, 39.9813], line: 'Regional Rail / B1' },
+        ];
+        let best = candidates[0];
+        let bestDist = Infinity;
+        candidates.forEach((c) => {
+          const d = haversineMiles(userCoords, c.coords);
+          if (d < bestDist) {
+            bestDist = d;
+            best = c;
+          }
+        });
+        const walkMins = Math.max(1, Math.round(bestDist * 20));
+        if (typeof startDirections === 'function') {
+          startDirections({
+            id: best.id,
+            name: best.name,
+            coords: best.coords,
+            hubName: `${best.name} (${best.line})`,
+            hubCoords: best.coords,
+            recommended: [{ badge: 'NEAR', color: '#0ea5e9', text: `Closest station: ${bestDist.toFixed(2)} mi (~${walkMins} min walk)` }],
+          });
+        }
+      },
+      () => setNearMeBusy(false),
+      { enableHighAccuracy: true, timeout: 8000 }
+    );
+  };
+
+  const submitReport = (e) => {
+    e.preventDefault();
+    const next = saveLocalReport({
+      lineTag: repLine,
+      vehicleId: selected?.id || null,
+      status: repStatus,
+      note: repNote,
+    });
+    setReports(next);
+    setRepNote('');
+  };
+
   const toggleAudio = () => {
     if (!audioRef.current) {
       audioRef.current = createCityAmbience();
@@ -1647,6 +1726,21 @@ function PhilwayMap() {
         </div>
 
         <div style={{ position: 'fixed', top: 12, right: 12, zIndex: 40, display: 'flex', gap: 6, alignItems: 'center', flexShrink: 0 }}>
+          <div style={{ pointerEvents: 'auto', background: 'rgba(10,16,30,0.88)', color: '#e2e8f0', border: '1px solid rgba(148,163,184,0.25)', padding: '7px 10px', borderRadius: 10, fontSize: 11, fontWeight: 700, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
+            {clockStr}
+          </div>
+          <button
+            onClick={handleNearMe}
+            style={{ pointerEvents: 'auto', background: 'rgba(14,165,233,0.18)', color: '#bae6fd', border: '1px solid rgba(14,165,233,0.45)', padding: '7px 10px', borderRadius: 10, cursor: 'pointer', fontSize: 11, fontWeight: 700, whiteSpace: 'nowrap' }}
+          >
+            {nearMeBusy ? 'Locating…' : 'Near Me'}
+          </button>
+          <button
+            onClick={() => setShowAlertsModal(true)}
+            style={{ pointerEvents: 'auto', background: 'rgba(10,16,30,0.88)', color: '#fde047', border: '1px solid rgba(250,204,21,0.35)', padding: '7px 10px', borderRadius: 10, cursor: 'pointer', fontSize: 11, fontWeight: 700, whiteSpace: 'nowrap' }}
+          >
+            Alerts{reports.length ? ` (${reports.length})` : ''}
+          </button>
           <button
             onClick={toggleAudio}
             title={audioOn ? 'Mute city ambience' : 'Play city ambience'}
@@ -1751,6 +1845,68 @@ function PhilwayMap() {
         </div>
       )}
 
+
+
+      {showAlertsModal && (
+        <div style={{ position: 'fixed', inset: 0, zIndex: 60, background: 'rgba(2,6,23,0.72)', backdropFilter: 'blur(6px)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
+          <div style={{ width: '100%', maxWidth: 380, background: 'rgba(10,16,30,0.96)', border: '1px solid rgba(148,163,184,0.3)', borderRadius: 16, padding: 16, color: '#f8fafc' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+              <div style={{ fontSize: 14, fontWeight: 700 }}>Commuter Hub</div>
+              <button onClick={() => setShowAlertsModal(false)} style={{ background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer', fontSize: 16 }}>✕</button>
+            </div>
+            <div style={{ display: 'flex', gap: 6, marginBottom: 12 }}>
+              <button onClick={() => setAlertsTab('reports')} style={{ flex: 1, padding: '6px 8px', borderRadius: 8, border: '1px solid rgba(148,163,184,0.25)', background: alertsTab === 'reports' ? '#0ea5e9' : 'transparent', color: alertsTab === 'reports' ? '#020617' : '#cbd5e1', fontWeight: 700, fontSize: 12, cursor: 'pointer' }}>Rider Reports</button>
+              <button onClick={() => setAlertsTab('schedule')} style={{ flex: 1, padding: '6px 8px', borderRadius: 8, border: '1px solid rgba(148,163,184,0.25)', background: alertsTab === 'schedule' ? '#facc15' : 'transparent', color: alertsTab === 'schedule' ? '#020617' : '#cbd5e1', fontWeight: 700, fontSize: 12, cursor: 'pointer' }}>Schedule Alert</button>
+            </div>
+
+            {alertsTab === 'reports' ? (
+              <div>
+                <form onSubmit={submitReport} style={{ display: 'grid', gap: 8, marginBottom: 12 }}>
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <select value={repLine} onChange={(e) => setRepLine(e.target.value)} style={{ flex: 1, background: '#0f172a', color: '#f8fafc', border: '1px solid rgba(148,163,184,0.3)', borderRadius: 8, padding: 6, fontSize: 12 }}>
+                      {['L1', 'B1', 'RAIL', 'TROLLEY', 'BUS 21', 'BUS 23', 'BUS 42', 'BUS 47'].map((l) => <option key={l} value={l}>{l}</option>)}
+                    </select>
+                    <select value={repStatus} onChange={(e) => setRepStatus(e.target.value)} style={{ flex: 1, background: '#0f172a', color: '#f8fafc', border: '1px solid rgba(148,163,184,0.3)', borderRadius: 8, padding: 6, fontSize: 12 }}>
+                      {['Delayed', 'Crowded', 'Skipped Stop', 'Cleared', 'Info'].map((s) => <option key={s} value={s}>{s}</option>)}
+                    </select>
+                  </div>
+                  <input value={repNote} onChange={(e) => setRepNote(e.target.value)} placeholder="Quick update (e.g., holding at 15th St)" maxLength={180} style={{ background: '#0f172a', color: '#f8fafc', border: '1px solid rgba(148,163,184,0.3)', borderRadius: 8, padding: 8, fontSize: 12 }} />
+                  <button type="submit" style={{ background: '#0ea5e9', color: '#020617', border: 'none', borderRadius: 8, padding: '8px 10px', fontWeight: 700, fontSize: 12, cursor: 'pointer' }}>Post Rider Update</button>
+                </form>
+                <div style={{ maxHeight: 170, overflowY: 'auto', display: 'grid', gap: 6 }}>
+                  {reports.length === 0 ? (
+                    <div style={{ fontSize: 11, color: '#94a3b8' }}>No rider reports in the last 3 hours.</div>
+                  ) : reports.map((r) => (
+                    <div key={r.id} style={{ background: 'rgba(15,23,42,0.85)', border: '1px solid rgba(148,163,184,0.2)', borderRadius: 8, padding: 8 }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, fontWeight: 700 }}>
+                        <span>{r.lineTag} · <span style={{ color: r.status === 'Cleared' ? '#4ade80' : '#fda4af' }}>{r.status}</span></span>
+                        <span style={{ color: '#64748b' }}>{new Date(r.createdAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</span>
+                      </div>
+                      {r.note && <div style={{ fontSize: 11, color: '#cbd5e1', marginTop: 3 }}>{r.note}</div>}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <div style={{ display: 'grid', gap: 8 }}>
+                <input value={alertLabel} onChange={(e) => setAlertLabel(e.target.value)} placeholder="Label (e.g., Work, Doctor)" style={{ background: '#0f172a', color: '#f8fafc', border: '1px solid rgba(148,163,184,0.3)', borderRadius: 8, padding: 8, fontSize: 12 }} />
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <select value={alertLine} onChange={(e) => setAlertLine(e.target.value)} style={{ flex: 1, background: '#0f172a', color: '#f8fafc', border: '1px solid rgba(148,163,184,0.3)', borderRadius: 8, padding: 6, fontSize: 12 }}>
+                    {['L1', 'B1', 'RAIL', 'TROLLEY', 'BUS 21', 'BUS 23', 'BUS 42', 'BUS 47'].map((l) => <option key={l} value={l}>{l}</option>)}
+                  </select>
+                  <input type="time" value={alertTime} onChange={(e) => setAlertTime(e.target.value)} style={{ flex: 1, background: '#0f172a', color: '#f8fafc', border: '1px solid rgba(148,163,184,0.3)', borderRadius: 8, padding: 6, fontSize: 12 }} />
+                </div>
+                <button
+                  onClick={() => downloadCommuteICS({ label: alertLabel, line: alertLine, timeHHMM: alertTime })}
+                  style={{ background: '#facc15', color: '#020617', border: 'none', borderRadius: 8, padding: '8px 10px', fontWeight: 700, fontSize: 12, cursor: 'pointer' }}
+                >
+                  Add Recurring Alert to Calendar (.ics)
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {selectedLandmark && (
         <div style={{ position: 'absolute', bottom: 20, left: 20, width: 295, background: 'rgba(10,16,30,0.95)', backdropFilter: 'blur(12px)', padding: 14, borderRadius: 14, border: '1px solid #f43f5e', zIndex: 24 }}>
