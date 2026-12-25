@@ -1,7 +1,7 @@
 import { Component, useEffect, useMemo, useRef, useState } from 'react';
 import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { Radio, X, Compass, Crosshair, Copy, Check, TrainFront, Search, Volume2, VolumeX, Bike } from 'lucide-react';
+import { Radio, X, Compass, Crosshair, Copy, Check, TrainFront, Search, Volume2, VolumeX, Bike, Zap } from 'lucide-react';
 import { haversineKm } from './lib/geo.js';
 
 const PHILLY_CENTER = [-75.163604, 39.952583];
@@ -101,6 +101,37 @@ const ROUTE_DIRECTORY = [
   { id: 'BUS23', code: '23', group: 'BUS', name: 'Route 23 Bus', endpoints: '11th-Market ↔ Chestnut Hill (11th & 12th Sts)', color: '#a855f7', center: [-75.1592, 39.9525], zoom: 14.5 },
 ];
 
+
+
+const EV_STATIONS = [
+  // Center City
+  { id: 'ev-east-market-tesla', name: 'East Market Supercharger', address: '34 S 11th St', coords: [-75.1583, 39.9511], network: 'Tesla', speed: '72 kW DCFC', connectors: 'NACS (6 stalls)' },
+  { id: 'ev-east-market-cp', name: 'East Market Garage', address: '15 S 12th St', coords: [-75.1600, 39.9516], network: 'ChargePoint', speed: 'Level 2', connectors: 'J1772' },
+  { id: 'ev-w-garage', name: 'W Garage Chestnut', address: '1439 Chestnut St', coords: [-75.1646, 39.9508], network: 'ChargePoint', speed: 'Level 2', connectors: 'J1772' },
+  { id: 'ev-parkway-filbert', name: 'Parkway 12th & Filbert', address: '1201 Filbert St', coords: [-75.1597, 39.9537], network: 'ChargePoint', speed: 'Level 2', connectors: 'J1772' },
+  { id: 'ev-three-logan', name: 'Three Logan Square', address: '1717 Arch St', coords: [-75.1684, 39.9554], network: 'Blink', speed: 'Level 2', connectors: 'J1772' },
+  { id: 'ev-rittenhouse', name: '10 Rittenhouse Garage', address: '130 S 18th St', coords: [-75.1704, 39.9500], network: 'ChargePoint', speed: 'Level 2', connectors: 'J1772' },
+  { id: 'ev-walnut-evconnect', name: 'Rittenhouse Parking Garage', address: '2000 Walnut St', coords: [-75.1743, 39.9505], network: 'EV Connect', speed: 'Level 2', connectors: 'J1772' },
+  { id: 'ev-8th-walnut', name: 'Parkway 8th & Walnut', address: '804 Walnut St', coords: [-75.1544, 39.9478], network: 'ChargePoint', speed: 'Level 2', connectors: 'J1772' },
+  { id: 'ev-conv-center', name: 'PA Convention Center', address: '1220 Race St', coords: [-75.1594, 39.9557], network: 'EVGateway', speed: 'Level 2', connectors: 'J1772' },
+  // University City / 30th St
+  { id: 'ev-cira', name: 'BDN Cira Station', address: '2929 Walnut St', coords: [-75.1828, 39.9522], network: 'ChargePoint', speed: 'Level 2', connectors: 'J1772' },
+  { id: 'ev-3025-jfk', name: '3025 JFK Station', address: '3025 JFK Blvd', coords: [-75.1846, 39.9562], network: 'ChargePoint', speed: 'Level 2', connectors: 'J1772' },
+  { id: 'ev-one-ucity', name: 'One uCity Garage', address: '25 N 38th St', coords: [-75.1976, 39.9571], network: 'ChargePoint', speed: 'Level 2', connectors: 'J1772' },
+  { id: 'ev-penn-38th', name: 'Penn 38th & Walnut Garage', address: '119 S 38th St', coords: [-75.1991, 39.9532], network: 'Blink', speed: 'Level 2', connectors: 'J1772' },
+  { id: 'ev-penn-chestnut', name: 'UPenn Chestnut Garage', address: '3386 Chestnut St', coords: [-75.1916, 39.9547], network: 'Blink', speed: 'Level 2', connectors: 'J1772' },
+  // North Philly / Spring Garden / Temple / Fairmount
+  { id: 'ev-n20th-tesla', name: 'North 20th St Supercharger', address: '420 N 20th St', coords: [-75.1714, 39.9615], network: 'Tesla', speed: '72 kW DCFC', connectors: 'NACS' },
+  { id: 'ev-broadridge', name: 'Broadridge Fairmount', address: '1300 Fairmount Ave', coords: [-75.1591, 39.9669], network: 'ChargePoint', speed: 'Level 2', connectors: 'J1772' },
+  { id: 'ev-noble', name: 'The Noble Spring Garden', address: '200 Spring Garden St', coords: [-75.1419, 39.9611], network: 'ChargePoint', speed: 'Level 2', connectors: 'J1772' },
+  { id: 'ev-temple-broad', name: 'Temple North Broad', address: '2029 N Broad St', coords: [-75.1566, 39.9839], network: 'Blink', speed: 'Level 2', connectors: 'J1772' },
+  { id: 'ev-temple-montgomery', name: 'Temple Montgomery Garage', address: '1859 N 11th St', coords: [-75.1516, 39.9802], network: 'Blink', speed: 'Level 2', connectors: 'J1772' },
+  { id: 'ev-temple-carlisle', name: 'Temple Carlisle Garage', address: '3423 N 15th St', coords: [-75.1558, 40.0056], network: 'Blink', speed: 'Level 2', connectors: 'J1772' },
+  // High-Speed Regional Hubs
+  { id: 'ev-riverview-ea', name: 'Riverview Plaza EA', address: '1100 S Columbus Blvd', coords: [-75.1417, 39.9324], network: 'Electrify America', speed: '350 kW DCFC', connectors: 'CCS' },
+  { id: 'ev-fishtown-evgo', name: 'Fishtown Crossing EVgo', address: '2401 Aramingo Ave', coords: [-75.1181, 39.9839], network: 'EVgo', speed: '50 kW DCFC', connectors: 'CCS / CHAdeMO' },
+  { id: 'ev-bakers-ea', name: 'Bakers Centre EA', address: '2800 Fox St', coords: [-75.1778, 40.0061], network: 'Electrify America', speed: '350 kW DCFC', connectors: 'CCS' },
+];
 
 const EBIKE_STATIONS = [
   { id: 'eb-city-hall', name: 'City Hall / 15th & Market', coords: [-75.1642, 39.9521], docks: 24, bikes: 11, type: 'Indego E-Bike' },
@@ -359,6 +390,7 @@ function PhilwayMap() {
   const [selected, setSelected] = useState(null);
   const [selectedStation, setSelectedStation] = useState(null);
   const [selectedEbike, setSelectedEbike] = useState(null);
+  const [selectedEv, setSelectedEv] = useState(null);
   const [arrivals, setArrivals] = useState({ inbound: [], outbound: [] });
   const [followId, setFollowId] = useState(null);
   const followRef = useRef(null);
@@ -380,6 +412,11 @@ function PhilwayMap() {
       const vis = filter === 'ALL' || filter === 'EBIKE' ? 'visible' : 'none';
       map.setLayoutProperty('septa-ebike-dot', 'visibility', vis);
       map.setLayoutProperty('septa-ebike-label', 'visibility', vis);
+    }
+    if (map && map.getLayer('septa-ev-dot')) {
+      const vis = filter === 'ALL' || filter === 'EV' ? 'visible' : 'none';
+      map.setLayoutProperty('septa-ev-dot', 'visibility', vis);
+      map.setLayoutProperty('septa-ev-label', 'visibility', vis);
     }
   }, [filter]);
 
@@ -844,6 +881,57 @@ function PhilwayMap() {
         setSelectedEbike({ ...feat.properties });
         map.easeTo({ center: feat.geometry.coordinates, zoom: 15.2, duration: 600 });
       });
+      
+      map.addSource('septa-ev-stations', {
+        type: 'geojson',
+        data: {
+          type: 'FeatureCollection',
+          features: EV_STATIONS.map((s) => ({
+            type: 'Feature',
+            geometry: { type: 'Point', coordinates: s.coords },
+            properties: { ...s },
+          })),
+        },
+      });
+      map.addLayer({
+        id: 'septa-ev-dot',
+        type: 'circle',
+        source: 'septa-ev-stations',
+        paint: {
+          'circle-radius': 6,
+          'circle-color': '#facc15',
+          'circle-stroke-width': 2,
+          'circle-stroke-color': '#050912',
+        },
+      });
+      map.addLayer({
+        id: 'septa-ev-label',
+        type: 'symbol',
+        source: 'septa-ev-stations',
+        minzoom: 14.2,
+        layout: {
+          'text-field': ['concat', '⚡ ', ['get', 'network']],
+          'text-size': 10,
+          'text-offset': [0, -1.3],
+          'text-anchor': 'bottom',
+          'text-allow-overlap': false,
+        },
+        paint: { 'text-color': '#fde047', 'text-halo-color': '#050912', 'text-halo-width': 1.5 },
+      });
+
+      map.on('click', 'septa-ev-dot', (e) => {
+        const feat = e.features?.[0];
+        if (!feat) return;
+        setSelected(null);
+        setSelectedStation(null);
+        setSelectedEbike(null);
+        setFollowId(null);
+        setSelectedEv({ ...feat.properties });
+        map.easeTo({ center: feat.geometry.coordinates, zoom: 15.2, duration: 600 });
+      });
+      map.on('mouseenter', 'septa-ev-dot', () => { map.getCanvas().style.cursor = 'pointer'; });
+      map.on('mouseleave', 'septa-ev-dot', () => { map.getCanvas().style.cursor = ''; });
+
       map.on('mouseenter', 'septa-ebike-dot', () => { map.getCanvas().style.cursor = 'pointer'; });
       map.on('mouseleave', 'septa-ebike-dot', () => { map.getCanvas().style.cursor = ''; });
 
@@ -979,7 +1067,7 @@ function PhilwayMap() {
           </div>
 
           <div style={{ pointerEvents: 'auto', display: 'flex', gap: 4, background: 'rgba(10,16,30,0.86)', padding: 3, borderRadius: 99, border: '1px solid rgba(148,163,184,0.2)' }}>
-            {['ALL', 'L1', 'B1', 'RAIL', 'TROLLEY', 'BUS', 'EBIKE'].map((g) => (
+            {['ALL', 'L1', 'B1', 'RAIL', 'TROLLEY', 'BUS', 'EBIKE', 'EV'].map((g) => (
               <button
                 key={g}
                 onClick={() => {
@@ -1085,6 +1173,31 @@ function PhilwayMap() {
         </div>
       )}
 
+
+
+      {selectedEv && (
+        <div style={{ position: 'absolute', bottom: 20, left: 20, width: 280, background: 'rgba(10,16,30,0.93)', backdropFilter: 'blur(12px)', padding: 14, borderRadius: 14, border: '1px solid #facc15' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <Zap size={14} color="#fde047" />
+              <span style={{ fontSize: 10, textTransform: 'uppercase', letterSpacing: '0.06em', color: '#fde047', fontWeight: 700 }}>{selectedEv.network}</span>
+            </div>
+            <button onClick={() => setSelectedEv(null)} style={{ background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer' }}><X size={15} /></button>
+          </div>
+          <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 2 }}>{selectedEv.name}</div>
+          <div style={{ fontSize: 11, color: '#94a3b8', marginBottom: 10 }}>{selectedEv.address}</div>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <div style={{ flex: 1, background: 'rgba(250,204,21,0.14)', padding: '7px 9px', borderRadius: 9, textAlign: 'center' }}>
+              <div style={{ fontSize: 12, fontWeight: 700, color: '#fde047' }}>{selectedEv.speed}</div>
+              <div style={{ fontSize: 10, color: '#94a3b8' }}>Power</div>
+            </div>
+            <div style={{ flex: 1, background: 'rgba(30,41,59,0.7)', padding: '7px 9px', borderRadius: 9, textAlign: 'center' }}>
+              <div style={{ fontSize: 12, fontWeight: 700, color: '#e2e8f0' }}>{selectedEv.connectors}</div>
+              <div style={{ fontSize: 10, color: '#94a3b8' }}>Connectors</div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {selectedEbike && (
         <div style={{ position: 'absolute', bottom: 20, left: 20, width: 270, background: 'rgba(10,16,30,0.93)', backdropFilter: 'blur(12px)', padding: 14, borderRadius: 14, border: '1px solid #10b981' }}>
