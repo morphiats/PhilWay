@@ -1,7 +1,7 @@
 import { Component, useEffect, useMemo, useRef, useState } from 'react';
 import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { Radio, X, Compass, Crosshair, Copy, Check, TrainFront, Search, Volume2, VolumeX } from 'lucide-react';
+import { Radio, X, Compass, Crosshair, Copy, Check, TrainFront, Search, Volume2, VolumeX, Bike } from 'lucide-react';
 import { haversineKm } from './lib/geo.js';
 
 const PHILLY_CENTER = [-75.163604, 39.952583];
@@ -99,6 +99,18 @@ const ROUTE_DIRECTORY = [
   { id: 'BUS42', code: '42', group: 'BUS', name: 'Route 42 Bus', endpoints: 'Wycombe ↔ Penn’s Landing (Spruce/Chestnut)', color: '#a855f7', center: [-75.164, 39.9486], zoom: 14.8 },
   { id: 'BUS47', code: '47', group: 'BUS', name: 'Route 47 Bus', endpoints: 'Whitman Plaza ↔ Olney (7th & 8th Sts)', color: '#a855f7', center: [-75.1558, 39.949], zoom: 14.5 },
   { id: 'BUS23', code: '23', group: 'BUS', name: 'Route 23 Bus', endpoints: '11th-Market ↔ Chestnut Hill (11th & 12th Sts)', color: '#a855f7', center: [-75.1592, 39.9525], zoom: 14.5 },
+];
+
+
+const EBIKE_STATIONS = [
+  { id: 'eb-city-hall', name: 'City Hall / 15th & Market', coords: [-75.1642, 39.9521], docks: 24, bikes: 11, type: 'Indego E-Bike' },
+  { id: 'eb-30th', name: '30th St Station Plaza', coords: [-75.1815, 39.9562], docks: 30, bikes: 14, type: 'Indego E-Bike' },
+  { id: 'eb-suburban', name: 'Suburban / 16th & JFK', coords: [-75.1674, 39.9543], docks: 20, bikes: 9, type: 'Indego E-Bike' },
+  { id: 'eb-jefferson', name: 'Jefferson / 10th & Filbert', coords: [-75.1578, 39.9529], docks: 22, bikes: 8, type: 'Indego E-Bike' },
+  { id: 'eb-temple', name: 'Temple Univ. / Broad & Cecil B.', coords: [-75.1502, 39.9808], docks: 26, bikes: 12, type: 'Indego E-Bike' },
+  { id: 'eb-rittenhouse', name: 'Rittenhouse Square / 18th & Walnut', coords: [-75.1711, 39.9498], docks: 18, bikes: 7, type: 'Indego E-Bike' },
+  { id: 'eb-washington', name: 'Washington Sq / 7th & Walnut', coords: [-75.1528, 39.9476], docks: 20, bikes: 10, type: 'Indego E-Bike' },
+  { id: 'eb-upenn', name: 'Penn / 34th & Walnut', coords: [-75.1924, 39.9531], docks: 28, bikes: 15, type: 'Indego E-Bike' },
 ];
 
 const CORRIDORS_GEOJSON = {
@@ -346,6 +358,7 @@ function PhilwayMap() {
   const latestVehiclesRef = useRef([]);
   const [selected, setSelected] = useState(null);
   const [selectedStation, setSelectedStation] = useState(null);
+  const [selectedEbike, setSelectedEbike] = useState(null);
   const [arrivals, setArrivals] = useState({ inbound: [], outbound: [] });
   const [followId, setFollowId] = useState(null);
   const followRef = useRef(null);
@@ -362,6 +375,12 @@ function PhilwayMap() {
 
   useEffect(() => {
     filterRef.current = filter;
+    const map = mapRef.current;
+    if (map && map.getLayer('septa-ebike-dot')) {
+      const vis = filter === 'ALL' || filter === 'EBIKE' ? 'visible' : 'none';
+      map.setLayoutProperty('septa-ebike-dot', 'visibility', vis);
+      map.setLayoutProperty('septa-ebike-label', 'visibility', vis);
+    }
   }, [filter]);
 
   useEffect(() => {
@@ -778,6 +797,56 @@ function PhilwayMap() {
 
       map.on('mouseenter', 'septa-vehicles-icons', () => { map.getCanvas().style.cursor = 'pointer'; });
       map.on('mouseleave', 'septa-vehicles-icons', () => { map.getCanvas().style.cursor = ''; });
+      
+      map.addSource('septa-ebike-stations', {
+        type: 'geojson',
+        data: {
+          type: 'FeatureCollection',
+          features: EBIKE_STATIONS.map((s) => ({
+            type: 'Feature',
+            geometry: { type: 'Point', coordinates: s.coords },
+            properties: { ...s },
+          })),
+        },
+      });
+      map.addLayer({
+        id: 'septa-ebike-dot',
+        type: 'circle',
+        source: 'septa-ebike-stations',
+        paint: {
+          'circle-radius': 6,
+          'circle-color': '#10b981',
+          'circle-stroke-width': 2,
+          'circle-stroke-color': '#050912',
+        },
+      });
+      map.addLayer({
+        id: 'septa-ebike-label',
+        type: 'symbol',
+        source: 'septa-ebike-stations',
+        minzoom: 14.0,
+        layout: {
+          'text-field': ['concat', '⚡ ', ['get', 'bikes'], ' bikes'],
+          'text-size': 10,
+          'text-offset': [0, 1.3],
+          'text-anchor': 'top',
+          'text-allow-overlap': false,
+        },
+        paint: { 'text-color': '#34d399', 'text-halo-color': '#050912', 'text-halo-width': 1.5 },
+      });
+
+      map.on('click', 'septa-ebike-dot', (e) => {
+        const feat = e.features?.[0];
+        if (!feat) return;
+        setSelected(null);
+        setSelectedStation(null);
+        setFollowId(null);
+        setSelectedEbike({ ...feat.properties });
+        map.easeTo({ center: feat.geometry.coordinates, zoom: 15.2, duration: 600 });
+      });
+      map.on('mouseenter', 'septa-ebike-dot', () => { map.getCanvas().style.cursor = 'pointer'; });
+      map.on('mouseleave', 'septa-ebike-dot', () => { map.getCanvas().style.cursor = ''; });
+
       map.on('mouseenter', 'septa-stations-dot', () => { map.getCanvas().style.cursor = 'pointer'; });
       map.on('mouseleave', 'septa-stations-dot', () => { map.getCanvas().style.cursor = ''; });
 
@@ -910,7 +979,7 @@ function PhilwayMap() {
           </div>
 
           <div style={{ pointerEvents: 'auto', display: 'flex', gap: 4, background: 'rgba(10,16,30,0.86)', padding: 3, borderRadius: 99, border: '1px solid rgba(148,163,184,0.2)' }}>
-            {['ALL', 'L1', 'B1', 'RAIL', 'TROLLEY', 'BUS'].map((g) => (
+            {['ALL', 'L1', 'B1', 'RAIL', 'TROLLEY', 'BUS', 'EBIKE'].map((g) => (
               <button
                 key={g}
                 onClick={() => {
@@ -1012,6 +1081,30 @@ function PhilwayMap() {
               <Crosshair size={12} />
               {isFollowing ? 'Following' : 'Follow'}
             </button>
+          </div>
+        </div>
+      )}
+
+
+      {selectedEbike && (
+        <div style={{ position: 'absolute', bottom: 20, left: 20, width: 270, background: 'rgba(10,16,30,0.93)', backdropFilter: 'blur(12px)', padding: 14, borderRadius: 14, border: '1px solid #10b981' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <Bike size={14} color="#34d399" />
+              <span style={{ fontSize: 10, textTransform: 'uppercase', letterSpacing: '0.06em', color: '#34d399', fontWeight: 700 }}>{selectedEbike.type}</span>
+            </div>
+            <button onClick={() => setSelectedEbike(null)} style={{ background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer' }}><X size={15} /></button>
+          </div>
+          <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 8 }}>{selectedEbike.name}</div>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <div style={{ flex: 1, background: 'rgba(16,185,129,0.14)', padding: '8px 10px', borderRadius: 9, textAlign: 'center' }}>
+              <div style={{ fontSize: 16, fontWeight: 800, color: '#34d399' }}>{selectedEbike.bikes}</div>
+              <div style={{ fontSize: 10, color: '#94a3b8' }}>Available</div>
+            </div>
+            <div style={{ flex: 1, background: 'rgba(30,41,59,0.7)', padding: '8px 10px', borderRadius: 9, textAlign: 'center' }}>
+              <div style={{ fontSize: 16, fontWeight: 800, color: '#e2e8f0' }}>{selectedEbike.docks}</div>
+              <div style={{ fontSize: 10, color: '#94a3b8' }}>Total Docks</div>
+            </div>
           </div>
         </div>
       )}
