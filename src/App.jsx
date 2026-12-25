@@ -1,7 +1,7 @@
-import { Component, useEffect, useRef, useState } from 'react';
+import { Component, useEffect, useMemo, useRef, useState } from 'react';
 import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { Radio, X, Compass, Crosshair, Copy, Check, TrainFront } from 'lucide-react';
+import { Radio, X, Compass, Crosshair, Copy, Check, TrainFront, Search } from 'lucide-react';
 import { haversineKm } from './lib/geo.js';
 
 const PHILLY_CENTER = [-75.163604, 39.952583];
@@ -47,18 +47,58 @@ const TRENTON_PATH = [
   [-74.764, 40.217],
 ];
 
-const TROLLEY_PATHS = [
-  [
-    [-75.226, 39.958],
-    [-75.196, 39.956],
-    [-75.182, 39.9557],
-    [-75.1636, 39.9526],
-  ],
-  [
-    [-75.219, 39.944],
-    [-75.199, 39.951],
-    [-75.182, 39.9557],
-  ],
+const TROLLEY_10_PATH = [
+  [-75.226, 39.958],
+  [-75.196, 39.956],
+  [-75.182, 39.9557],
+  [-75.1636, 39.9526],
+];
+
+const TROLLEY_34_PATH = [
+  [-75.219, 39.944],
+  [-75.199, 39.951],
+  [-75.182, 39.9557],
+];
+
+const BUS_21_PATH = [
+  [-75.214, 39.9535],
+  [-75.182, 39.9522],
+  [-75.1636, 39.9504],
+  [-75.143, 39.9488],
+];
+
+const BUS_42_PATH = [
+  [-75.221, 39.9501],
+  [-75.184, 39.9498],
+  [-75.164, 39.9486],
+  [-75.142, 39.9472],
+];
+
+const BUS_47_PATH = [
+  [-75.1585, 39.924],
+  [-75.1558, 39.949],
+  [-75.1532, 39.975],
+  [-75.151, 39.998],
+];
+
+const BUS_23_PATH = [
+  [-75.1605, 39.926],
+  [-75.1592, 39.9525],
+  [-75.1575, 39.982],
+  [-75.1552, 40.012],
+];
+
+const ROUTE_DIRECTORY = [
+  { id: 'L1', code: 'L1', group: 'L1', name: 'Market-Frankford Line', endpoints: '69th St TC ↔ Frankford TC', color: '#00c8ff', center: [-75.1636, 39.9526], zoom: 14.4 },
+  { id: 'B1', code: 'B1', group: 'B1', name: 'Broad Street Line', endpoints: 'NRG Station ↔ Fern Rock TC', color: '#ff8a00', center: [-75.1636, 39.9526], zoom: 14.4 },
+  { id: 'PAO', code: 'PAO', group: 'RAIL', name: 'Paoli / Thorndale Line', endpoints: 'Thorndale ↔ Center City', color: '#38bdf8', center: [-75.205, 39.965], zoom: 13.4 },
+  { id: 'TRE', code: 'TRE', group: 'RAIL', name: 'Trenton Line', endpoints: 'Center City ↔ Trenton TC', color: '#38bdf8', center: [-75.122, 39.995], zoom: 13.2 },
+  { id: 'T10', code: '10', group: 'TROLLEY', name: 'Route 10 Trolley', endpoints: '63rd-Malvern ↔ 13th-Market', color: '#22c55e', center: [-75.182, 39.9557], zoom: 14.8 },
+  { id: 'T34', code: '34', group: 'TROLLEY', name: 'Route 34 Trolley', endpoints: '61st-Baltimore ↔ 13th-Market', color: '#22c55e', center: [-75.199, 39.951], zoom: 14.8 },
+  { id: 'BUS21', code: '21', group: 'BUS', name: 'Route 21 Bus', endpoints: '69th St TC ↔ Penn’s Landing (Walnut/Chestnut)', color: '#a855f7', center: [-75.1636, 39.9504], zoom: 14.8 },
+  { id: 'BUS42', code: '42', group: 'BUS', name: 'Route 42 Bus', endpoints: 'Wycombe ↔ Penn’s Landing (Spruce/Chestnut)', color: '#a855f7', center: [-75.164, 39.9486], zoom: 14.8 },
+  { id: 'BUS47', code: '47', group: 'BUS', name: 'Route 47 Bus', endpoints: 'Whitman Plaza ↔ Olney (7th & 8th Sts)', color: '#a855f7', center: [-75.1558, 39.949], zoom: 14.5 },
+  { id: 'BUS23', code: '23', group: 'BUS', name: 'Route 23 Bus', endpoints: '11th-Market ↔ Chestnut Hill (11th & 12th Sts)', color: '#a855f7', center: [-75.1592, 39.9525], zoom: 14.5 },
 ];
 
 const CORRIDORS_GEOJSON = {
@@ -68,6 +108,12 @@ const CORRIDORS_GEOJSON = {
     { type: 'Feature', properties: { line: 'B1', color: '#ff8a00' }, geometry: { type: 'LineString', coordinates: B1_PATH } },
     { type: 'Feature', properties: { line: 'RAIL', color: '#38bdf8' }, geometry: { type: 'LineString', coordinates: PAOLI_PATH } },
     { type: 'Feature', properties: { line: 'RAIL', color: '#38bdf8' }, geometry: { type: 'LineString', coordinates: TRENTON_PATH } },
+    { type: 'Feature', properties: { line: 'TROLLEY', color: '#22c55e' }, geometry: { type: 'LineString', coordinates: TROLLEY_10_PATH } },
+    { type: 'Feature', properties: { line: 'TROLLEY', color: '#22c55e' }, geometry: { type: 'LineString', coordinates: TROLLEY_34_PATH } },
+    { type: 'Feature', properties: { line: 'BUS', color: '#a855f7' }, geometry: { type: 'LineString', coordinates: BUS_21_PATH } },
+    { type: 'Feature', properties: { line: 'BUS', color: '#a855f7' }, geometry: { type: 'LineString', coordinates: BUS_42_PATH } },
+    { type: 'Feature', properties: { line: 'BUS', color: '#a855f7' }, geometry: { type: 'LineString', coordinates: BUS_47_PATH } },
+    { type: 'Feature', properties: { line: 'BUS', color: '#a855f7' }, geometry: { type: 'LineString', coordinates: BUS_23_PATH } },
   ],
 };
 
@@ -173,16 +219,22 @@ class ErrorBoundary extends Component {
 }
 
 const VIRTUAL_FLEET = [
-  { id: 'v-l1-1', group: 'L1', tag: 'L1', color: '#00c8ff', icon: 'consist-l1', title: 'L1 Eastbound #101', dest: 'Frankford TC', nextstop: '8th & Market', path: L1_PATH, progress: 0.12, speed: 0.00055, dir: 1 },
-  { id: 'v-l1-2', group: 'L1', tag: 'L1', color: '#00c8ff', icon: 'consist-l1', title: 'L1 Express #105', dest: 'Frankford TC', nextstop: '15th St', path: L1_PATH, progress: 0.48, speed: 0.00062, dir: 1 },
-  { id: 'v-l1-3', group: 'L1', tag: 'L1', color: '#00c8ff', icon: 'consist-l1', title: 'L1 Westbound #102', dest: '69th St TC', nextstop: '30th St Station', path: L1_PATH, progress: 0.78, speed: 0.00052, dir: -1 },
-  { id: 'v-b1-1', group: 'B1', tag: 'B1', color: '#ff8a00', icon: 'consist-b1', title: 'B1 Northbound #201', dest: 'Fern Rock TC', nextstop: 'Temple Univ.', path: B1_PATH, progress: 0.18, speed: 0.00058, dir: 1 },
-  { id: 'v-b1-2', group: 'B1', tag: 'B1', color: '#ff8a00', icon: 'consist-b1', title: 'B1 Local #203', dest: 'Fern Rock TC', nextstop: 'City Hall', path: B1_PATH, progress: 0.54, speed: 0.0005, dir: 1 },
-  { id: 'v-b1-3', group: 'B1', tag: 'B1', color: '#ff8a00', icon: 'consist-b1', title: 'B1 Southbound #202', dest: 'NRG Station', nextstop: 'Walnut-Locust', path: B1_PATH, progress: 0.86, speed: 0.00054, dir: -1 },
-  { id: 'v-paoli-1', group: 'RAIL', tag: 'PAO', color: '#10b981', icon: 'consist-rail-ok', title: 'Paoli/Thorndale #521', dest: 'Suburban Sta.', nextstop: '30th St Station', path: PAOLI_PATH, progress: 0.22, speed: 0.00048, dir: 1 },
-  { id: 'v-paoli-2', group: 'RAIL', tag: 'PAO', color: '#10b981', icon: 'consist-rail-ok', title: 'Paoli/Thorndale #524', dest: 'Thorndale', nextstop: 'Overbrook', path: PAOLI_PATH, progress: 0.74, speed: 0.00046, dir: -1 },
-  { id: 'v-trenton-1', group: 'RAIL', tag: 'TRE', color: '#10b981', icon: 'consist-rail-ok', title: 'Trenton Line #712', dest: 'Trenton TC', nextstop: 'North Broad', path: TRENTON_PATH, progress: 0.15, speed: 0.00044, dir: 1 },
-  { id: 'v-trenton-2', group: 'RAIL', tag: 'TRE', color: '#10b981', icon: 'consist-rail-ok', title: 'Trenton Line #719', dest: 'Suburban Sta.', nextstop: 'Temple Univ.', path: TRENTON_PATH, progress: 0.82, speed: 0.00047, dir: -1 },
+  { id: 'v-l1-1', routeCode: 'L1', group: 'L1', tag: 'L1', color: '#00c8ff', icon: 'consist-l1', title: 'L1 Eastbound #101', dest: 'Frankford TC', nextstop: '8th & Market', path: L1_PATH, progress: 0.12, speed: 0.00055, dir: 1 },
+  { id: 'v-l1-2', routeCode: 'L1', group: 'L1', tag: 'L1', color: '#00c8ff', icon: 'consist-l1', title: 'L1 Express #105', dest: 'Frankford TC', nextstop: '15th St', path: L1_PATH, progress: 0.48, speed: 0.00062, dir: 1 },
+  { id: 'v-l1-3', routeCode: 'L1', group: 'L1', tag: 'L1', color: '#00c8ff', icon: 'consist-l1', title: 'L1 Westbound #102', dest: '69th St TC', nextstop: '30th St Station', path: L1_PATH, progress: 0.78, speed: 0.00052, dir: -1 },
+  { id: 'v-b1-1', routeCode: 'B1', group: 'B1', tag: 'B1', color: '#ff8a00', icon: 'consist-b1', title: 'B1 Northbound #201', dest: 'Fern Rock TC', nextstop: 'Temple Univ.', path: B1_PATH, progress: 0.18, speed: 0.00058, dir: 1 },
+  { id: 'v-b1-2', routeCode: 'B1', group: 'B1', tag: 'B1', color: '#ff8a00', icon: 'consist-b1', title: 'B1 Local #203', dest: 'Fern Rock TC', nextstop: 'City Hall', path: B1_PATH, progress: 0.54, speed: 0.0005, dir: 1 },
+  { id: 'v-b1-3', routeCode: 'B1', group: 'B1', tag: 'B1', color: '#ff8a00', icon: 'consist-b1', title: 'B1 Southbound #202', dest: 'NRG Station', nextstop: 'Walnut-Locust', path: B1_PATH, progress: 0.86, speed: 0.00054, dir: -1 },
+  { id: 'v-paoli-1', routeCode: 'PAO', group: 'RAIL', tag: 'PAO', color: '#10b981', icon: 'consist-rail-ok', title: 'Paoli/Thorndale #521', dest: 'Suburban Sta.', nextstop: '30th St Station', path: PAOLI_PATH, progress: 0.22, speed: 0.00048, dir: 1 },
+  { id: 'v-paoli-2', routeCode: 'PAO', group: 'RAIL', tag: 'PAO', color: '#10b981', icon: 'consist-rail-ok', title: 'Paoli/Thorndale #524', dest: 'Thorndale', nextstop: 'Overbrook', path: PAOLI_PATH, progress: 0.74, speed: 0.00046, dir: -1 },
+  { id: 'v-trenton-1', routeCode: 'TRE', group: 'RAIL', tag: 'TRE', color: '#10b981', icon: 'consist-rail-ok', title: 'Trenton Line #712', dest: 'Trenton TC', nextstop: 'North Broad', path: TRENTON_PATH, progress: 0.15, speed: 0.00044, dir: 1 },
+  { id: 'v-trenton-2', routeCode: 'TRE', group: 'RAIL', tag: 'TRE', color: '#10b981', icon: 'consist-rail-ok', title: 'Trenton Line #719', dest: 'Suburban Sta.', nextstop: 'Temple Univ.', path: TRENTON_PATH, progress: 0.82, speed: 0.00047, dir: -1 },
+  { id: 'v-trl-10', routeCode: '10', group: 'TROLLEY', tag: '10', color: '#22c55e', icon: 'trolley-car', title: 'Route 10 Trolley #901', dest: '13th-Market', nextstop: '30th St', path: TROLLEY_10_PATH, progress: 0.25, speed: 0.00042, dir: 1 },
+  { id: 'v-trl-34', routeCode: '34', group: 'TROLLEY', tag: '34', color: '#22c55e', icon: 'trolley-car', title: 'Route 34 Trolley #914', dest: '61st-Baltimore', nextstop: '33rd St', path: TROLLEY_34_PATH, progress: 0.65, speed: 0.0004, dir: -1 },
+  { id: 'v-bus-21', routeCode: '21', group: 'BUS', tag: '21', color: '#a855f7', icon: 'bus-coach', title: 'Route 21 Bus #3204', dest: 'Penn’s Landing', nextstop: '15th & Walnut', path: BUS_21_PATH, progress: 0.32, speed: 0.00038, dir: 1 },
+  { id: 'v-bus-42', routeCode: '42', group: 'BUS', tag: '42', color: '#a855f7', icon: 'bus-coach', title: 'Route 42 Bus #3318', dest: 'Wycombe', nextstop: '30th & Spruce', path: BUS_42_PATH, progress: 0.68, speed: 0.00036, dir: -1 },
+  { id: 'v-bus-47', routeCode: '47', group: 'BUS', tag: '47', color: '#a855f7', icon: 'bus-coach', title: 'Route 47 Bus #3411', dest: 'Olney TC', nextstop: '8th & Market', path: BUS_47_PATH, progress: 0.41, speed: 0.00039, dir: 1 },
+  { id: 'v-bus-23', routeCode: '23', group: 'BUS', tag: '23', color: '#a855f7', icon: 'bus-coach', title: 'Route 23 Bus #3509', dest: 'Chestnut Hill', nextstop: '11th & Arch', path: BUS_23_PATH, progress: 0.57, speed: 0.00037, dir: 1 },
 ];
 
 function PhilwayMap() {
@@ -196,6 +248,10 @@ function PhilwayMap() {
   const followRef = useRef(null);
   const [filter, setFilter] = useState('ALL');
   const filterRef = useRef('ALL');
+  const [routeFilter, setRouteFilter] = useState(null);
+  const routeFilterRef = useRef(null);
+  const [query, setQuery] = useState('');
+  const [searchOpen, setSearchOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const [status, setStatus] = useState({ mode: 'virtual', count: VIRTUAL_FLEET.length });
 
@@ -204,14 +260,81 @@ function PhilwayMap() {
   }, [filter]);
 
   useEffect(() => {
+    routeFilterRef.current = routeFilter;
+  }, [routeFilter]);
+
+  useEffect(() => {
     followRef.current = followId;
   }, [followId]);
+
+  const searchResults = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return { routes: ROUTE_DIRECTORY.slice(0, 6), vehicles: [] };
+
+    const routes = ROUTE_DIRECTORY.filter(
+      (r) =>
+        r.code.toLowerCase().includes(q) ||
+        r.name.toLowerCase().includes(q) ||
+        r.group.toLowerCase().includes(q) ||
+        r.endpoints.toLowerCase().includes(q)
+    );
+
+    const vehicles = latestVehiclesRef.current
+      .filter(
+        (v) =>
+          v.title.toLowerCase().includes(q) ||
+          v.dest.toLowerCase().includes(q) ||
+          v.tag.toLowerCase().includes(q)
+      )
+      .slice(0, 5);
+
+    return { routes, vehicles };
+  }, [query, searchOpen]);
+
+  const selectRoute = (route) => {
+    setFilter(route.group);
+    setRouteFilter(route.code);
+    setQuery(`${route.code} · ${route.name}`);
+    setSearchOpen(false);
+    setSelected(null);
+    setSelectedStation(null);
+    setFollowId(null);
+    mapRef.current?.flyTo({
+      center: route.center,
+      zoom: route.zoom,
+      pitch: 56,
+      bearing: -20,
+      duration: 900,
+    });
+  };
+
+  const selectVehicleFromSearch = (v) => {
+    setFilter('ALL');
+    setRouteFilter(null);
+    setQuery(v.title);
+    setSearchOpen(false);
+    setSelectedStation(null);
+    setSelected(v);
+    setFollowId(v.id);
+    mapRef.current?.flyTo({
+      center: v.coords,
+      zoom: 15.4,
+      duration: 850,
+    });
+  };
+
+  const clearSearch = () => {
+    setQuery('');
+    setRouteFilter(null);
+    setFilter('ALL');
+    setSearchOpen(false);
+  };
 
   const computeArrivals = (station) => {
     const list = latestVehiclesRef.current
       .map((v) => {
         const distKm = haversineKm(station.coords, v.coords);
-        const speedKmh = v.group === 'RAIL' ? 45 : 28;
+        const speedKmh = v.group === 'RAIL' ? 45 : v.group === 'BUS' ? 22 : 28;
         const etaMin = Math.max(1, Math.round((distKm / speedKmh) * 60));
         return { ...v, distKm, etaMin };
       })
@@ -260,6 +383,7 @@ function PhilwayMap() {
     const tick = () => {
       frameCount++;
       const activeFilter = filterRef.current;
+      const activeRoute = routeFilterRef.current;
       const vehicleSrc = map.getSource('septa-vehicles');
       const trailSrc = map.getSource('septa-trails');
       let followedTarget = null;
@@ -280,23 +404,28 @@ function PhilwayMap() {
           vt.trail.push(sampled.coords);
           if (vt.trail.length > 26) vt.trail.shift();
 
-          snapshot.push({
+          const snapObj = {
             id: vt.id,
+            routeCode: vt.routeCode,
             group: vt.group,
             tag: vt.tag,
             color: vt.color,
+            type: `${vt.group} (${vt.routeCode})`,
             title: vt.title,
             dest: vt.dest,
+            nextstop: vt.nextstop,
             late: 0,
             delayLabel: 'On time',
             coords: sampled.coords,
-          });
+          };
+          snapshot.push(snapObj);
 
           if (followRef.current === vt.id) {
             followedTarget = { coords: sampled.coords, bearing };
           }
 
-          if (activeFilter !== 'ALL' && activeFilter !== vt.group) return;
+          if (activeRoute && vt.routeCode !== activeRoute) return;
+          if (!activeRoute && activeFilter !== 'ALL' && activeFilter !== vt.group) return;
 
           if (vt.trail.length > 1) {
             trailFeatures.push({
@@ -310,17 +439,8 @@ function PhilwayMap() {
             type: 'Feature',
             geometry: { type: 'Point', coordinates: sampled.coords },
             properties: {
-              id: vt.id,
-              group: vt.group,
-              tag: vt.tag,
-              color: vt.color,
+              ...snapObj,
               icon: vt.icon,
-              type: `${vt.group} Consist (Virtual)`,
-              title: vt.title,
-              dest: vt.dest,
-              nextstop: vt.nextstop,
-              late: 0,
-              delayLabel: 'On time',
               bearing,
             },
           });
@@ -333,14 +453,7 @@ function PhilwayMap() {
           if (v.trail.length > 20) v.trail.shift();
 
           snapshot.push({
-            id: v.meta.id,
-            group: v.meta.group,
-            tag: v.meta.tag,
-            color: v.meta.color,
-            title: v.meta.title,
-            dest: v.meta.dest,
-            late: v.meta.late,
-            delayLabel: v.meta.delayLabel,
+            ...v.meta,
             coords: [...v.current],
           });
 
@@ -348,7 +461,8 @@ function PhilwayMap() {
             followedTarget = { coords: v.current, bearing: v.bearing };
           }
 
-          if (activeFilter !== 'ALL' && activeFilter !== 'RAIL') return;
+          if (activeRoute && v.meta.tag !== activeRoute) return;
+          if (!activeRoute && activeFilter !== 'ALL' && activeFilter !== 'RAIL') return;
 
           if (v.trail.length > 1) {
             trailFeatures.push({
@@ -366,24 +480,6 @@ function PhilwayMap() {
         });
 
         latestVehiclesRef.current = snapshot;
-
-        const trolleySrc = map.getSource('septa-trolleys');
-        if (trolleySrc) {
-          const showTrolleys = activeFilter === 'ALL' || activeFilter === 'TROLLEY';
-          const trolleyFeatures = showTrolleys
-            ? TROLLEY_PATHS.map((path, idx) => {
-                const offset = (frameCount * 0.00055 + idx * 0.45) % 1;
-                const sampled = samplePath(path, offset);
-                return {
-                  type: 'Feature',
-                  geometry: { type: 'Point', coordinates: sampled.coords },
-                  properties: { bearing: sampled.bearing, tag: 'TRL' },
-                };
-              })
-            : [];
-          trolleySrc.setData({ type: 'FeatureCollection', features: trolleyFeatures });
-        }
-
         vehicleSrc.setData({ type: 'FeatureCollection', features: vehicleFeatures });
         trailSrc.setData({ type: 'FeatureCollection', features: trailFeatures });
 
@@ -459,6 +555,7 @@ function PhilwayMap() {
       map.addImage('consist-rail-warn', createConsistIconImage('#f59e0b'), { pixelRatio: 2 });
       map.addImage('consist-rail-late', createConsistIconImage('#ef4444'), { pixelRatio: 2 });
       map.addImage('trolley-car', createConsistIconImage('#22c55e'), { pixelRatio: 2 });
+      map.addImage('bus-coach', createConsistIconImage('#a855f7'), { pixelRatio: 2 });
 
       const layers = map.getStyle().layers || [];
       let labelLayerId;
@@ -494,7 +591,7 @@ function PhilwayMap() {
       }
 
       map.addSource('septa-corridors', { type: 'geojson', data: CORRIDORS_GEOJSON });
-      map.addLayer({ id: 'septa-corridors-line', type: 'line', source: 'septa-corridors', paint: { 'line-color': ['get', 'color'], 'line-width': 3, 'line-opacity': 0.45 } });
+      map.addLayer({ id: 'septa-corridors-line', type: 'line', source: 'septa-corridors', paint: { 'line-color': ['get', 'color'], 'line-width': 3, 'line-opacity': 0.4 } });
 
       map.addSource('septa-trails', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
       map.addLayer({
@@ -525,21 +622,6 @@ function PhilwayMap() {
         paint: { 'text-color': '#e2e8f0', 'text-halo-color': '#050912', 'text-halo-width': 2 },
       });
 
-      map.addSource('septa-trolleys', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
-      map.addLayer({
-        id: 'septa-trolleys-icons',
-        type: 'symbol',
-        source: 'septa-trolleys',
-        minzoom: 13.5,
-        layout: {
-          'icon-image': 'trolley-car',
-          'icon-size': ['interpolate', ['linear'], ['zoom'], 13.5, 0.42, 15.5, 0.8],
-          'icon-rotate': ['get', 'bearing'],
-          'icon-rotation-alignment': 'map',
-          'icon-allow-overlap': true,
-        },
-      });
-
       map.addSource('septa-vehicles', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
       map.addLayer({
         id: 'septa-vehicles-icons',
@@ -547,7 +629,7 @@ function PhilwayMap() {
         source: 'septa-vehicles',
         layout: {
           'icon-image': ['get', 'icon'],
-          'icon-size': ['interpolate', ['linear'], ['zoom'], 10, 0.42, 13, 0.75, 15, 1.15],
+          'icon-size': ['interpolate', ['linear'], ['zoom'], 10, 0.42, 13, 0.72, 15, 1.1],
           'icon-rotate': ['get', 'bearing'],
           'icon-rotation-alignment': 'map',
           'icon-allow-overlap': true,
@@ -625,7 +707,7 @@ function PhilwayMap() {
     <div style={{ width: '100%', height: '100vh', position: 'relative', overflow: 'hidden', background: '#050912', color: '#f8fafc', fontFamily: 'system-ui, sans-serif' }}>
       <div ref={mapContainerRef} style={{ width: '100%', height: '100%' }} />
 
-      <div style={{ position: 'absolute', top: 14, left: 14, right: 14, display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', justifyContent: 'space-between', pointerEvents: 'none' }}>
+      <div style={{ position: 'absolute', top: 14, left: 14, right: 14, display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'flex-start', justifyContent: 'space-between', pointerEvents: 'none' }}>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
           <div style={{ pointerEvents: 'auto', display: 'flex', gap: 8, alignItems: 'center', background: 'rgba(10,16,30,0.88)', backdropFilter: 'blur(10px)', padding: '8px 12px', borderRadius: 12, border: '1px solid rgba(148,163,184,0.2)' }}>
             <Compass size={16} color="#38bdf8" />
@@ -636,25 +718,79 @@ function PhilwayMap() {
             </span>
           </div>
 
-          <div style={{ pointerEvents: 'auto', display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-            {STATIONS.map((s) => (
-              <button
-                key={s.id}
-                onClick={() => jumpTo(s)}
-                style={{ background: selectedStation?.id === s.id ? 'rgba(56,189,248,0.22)' : 'rgba(10,16,30,0.86)', color: '#e2e8f0', border: selectedStation?.id === s.id ? '1px solid #38bdf8' : '1px solid rgba(148,163,184,0.25)', padding: '7px 11px', borderRadius: 99, cursor: 'pointer', fontSize: 12 }}
-              >
-                {s.label}
-              </button>
-            ))}
+          <div style={{ pointerEvents: 'auto', position: 'relative', width: 255 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, background: 'rgba(10,16,30,0.92)', backdropFilter: 'blur(10px)', padding: '7px 10px', borderRadius: 11, border: routeFilter ? '1px solid #38bdf8' : '1px solid rgba(148,163,184,0.25)' }}>
+              <Search size={14} color="#94a3b8" />
+              <input
+                value={query}
+                onFocus={() => setSearchOpen(true)}
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  setSearchOpen(true);
+                  if (!e.target.value.trim()) setRouteFilter(null);
+                }}
+                placeholder="Search line or bus (L1, 21, 47, Paoli)..."
+                style={{ flex: 1, background: 'transparent', border: 'none', outline: 'none', color: '#f8fafc', fontSize: 12 }}
+              />
+              {(query || routeFilter) && (
+                <button onClick={clearSearch} style={{ background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer', padding: 0, display: 'flex' }}>
+                  <X size={14} />
+                </button>
+              )}
+            </div>
+
+            {searchOpen && (
+              <div style={{ position: 'absolute', top: 40, left: 0, right: 0, background: 'rgba(10,16,30,0.96)', backdropFilter: 'blur(12px)', borderRadius: 12, border: '1px solid rgba(148,163,184,0.25)', padding: 6, zIndex: 30, maxHeight: 300, overflowY: 'auto' }}>
+                <div style={{ fontSize: 10, textTransform: 'uppercase', letterSpacing: '0.06em', color: '#94a3b8', padding: '4px 8px' }}>Lines & Buses</div>
+                {searchResults.routes.length === 0 && searchResults.vehicles.length === 0 && (
+                  <div style={{ fontSize: 12, color: '#94a3b8', padding: '8px' }}>No matching line or bus</div>
+                )}
+                {searchResults.routes.map((r) => (
+                  <button
+                    key={r.id}
+                    onClick={() => selectRoute(r)}
+                    style={{ width: '100%', textAlign: 'left', background: 'transparent', border: 'none', color: '#f8fafc', padding: '7px 8px', borderRadius: 8, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 8 }}
+                  >
+                    <span style={{ fontSize: 11, fontWeight: 700, padding: '2px 7px', borderRadius: 6, background: 'rgba(30,41,59,0.9)', color: r.color, border: `1px solid ${r.color}` }}>{r.code}</span>
+                    <div style={{ overflow: 'hidden' }}>
+                      <div style={{ fontSize: 12, fontWeight: 600 }}>{r.name}</div>
+                      <div style={{ fontSize: 10, color: '#94a3b8', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{r.endpoints}</div>
+                    </div>
+                  </button>
+                ))}
+
+                {searchResults.vehicles.length > 0 && (
+                  <>
+                    <div style={{ fontSize: 10, textTransform: 'uppercase', letterSpacing: '0.06em', color: '#94a3b8', padding: '6px 8px 4px' }}>Active Vehicles</div>
+                    {searchResults.vehicles.map((v) => (
+                      <button
+                        key={v.id}
+                        onClick={() => selectVehicleFromSearch(v)}
+                        style={{ width: '100%', textAlign: 'left', background: 'transparent', border: 'none', color: '#f8fafc', padding: '6px 8px', borderRadius: 8, cursor: 'pointer', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
+                      >
+                        <div>
+                          <div style={{ fontSize: 12, fontWeight: 600 }}>{v.title}</div>
+                          <div style={{ fontSize: 10, color: '#94a3b8' }}>To {v.dest}</div>
+                        </div>
+                        <span style={{ fontSize: 10, color: v.color, fontWeight: 700 }}>Track</span>
+                      </button>
+                    ))}
+                  </>
+                )}
+              </div>
+            )}
           </div>
 
           <div style={{ pointerEvents: 'auto', display: 'flex', gap: 4, background: 'rgba(10,16,30,0.86)', padding: 3, borderRadius: 99, border: '1px solid rgba(148,163,184,0.2)' }}>
-            {['ALL', 'L1', 'B1', 'RAIL', 'TROLLEY'].map((g) => (
+            {['ALL', 'L1', 'B1', 'RAIL', 'TROLLEY', 'BUS'].map((g) => (
               <button
                 key={g}
-                onClick={() => setFilter(g)}
+                onClick={() => {
+                  setRouteFilter(null);
+                  setFilter(g);
+                }}
                 style={{
-                  background: filter === g ? '#0284c7' : 'transparent',
+                  background: !routeFilter && filter === g ? '#0284c7' : 'transparent',
                   color: '#f8fafc',
                   border: 'none',
                   padding: '5px 10px',
@@ -665,6 +801,18 @@ function PhilwayMap() {
                 }}
               >
                 {g}
+              </button>
+            ))}
+          </div>
+
+          <div style={{ pointerEvents: 'auto', display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            {STATIONS.map((s) => (
+              <button
+                key={s.id}
+                onClick={() => jumpTo(s)}
+                style={{ background: selectedStation?.id === s.id ? 'rgba(56,189,248,0.22)' : 'rgba(10,16,30,0.86)', color: '#e2e8f0', border: selectedStation?.id === s.id ? '1px solid #38bdf8' : '1px solid rgba(148,163,184,0.25)', padding: '7px 11px', borderRadius: 99, cursor: 'pointer', fontSize: 12 }}
+              >
+                {s.label}
               </button>
             ))}
           </div>
