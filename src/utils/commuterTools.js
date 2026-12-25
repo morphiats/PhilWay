@@ -3,7 +3,7 @@ export async function shareRideViaText({ title, routeCode, dest, nextstop, delay
   const url = `${window.location.origin}/?follow=${encodeURIComponent(id || '')}`;
   const text = `Tracking my ride on PhilWay: ${title || routeCode} heading to ${dest || 'Center City'}${
     nextstop ? ` (next stop: ${nextstop})` : ''
-  }. Status: ${delayLabel || 'On time'}.\nLive map:${url}`;
+  }. Status: ${delayLabel || 'On time'}.\nLive map: ${url}`;
 
   if (navigator.share) {
     try {
@@ -13,14 +13,29 @@ export async function shareRideViaText({ title, routeCode, dest, nextstop, delay
       // User cancelled or share sheet unavailable
     }
   }
-  window.location.href = `sms:?&body=${encodeURIComponent(text)}`; return 'sms'; }  // 2. Generate downloadable .ics calendar alert for Work / Appointment train updates export function downloadCommuteICS({ label, line, timeHHMM, days = ['MO', 'TU', 'WE', 'TH', 'FR'] }) { const [hh, mm] = (timeHHMM || '08:15').split(':').map(Number); const now = new Date(); const start = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hh, mm, 0); if (start < now) start.setDate(start.getDate() + 1); const end = new Date(start.getTime() + 15 * 60000);  const fmt = (d) => d.toISOString().replace(/[-:]/g, '').split('.')[0] + 'Z'; const rrule = days.length ? `RRULE:FREQ=WEEKLY;BYDAY=${days.join(',')}` : '';
+  window.location.href = `sms:?&body=${encodeURIComponent(text)}`;
+  return 'sms';
+}
+
+// 2. Generate downloadable .ics calendar alert for Work / Appointment train updates
+export function downloadCommuteICS({ label, line, timeHHMM, days = ['MO', 'TU', 'WE', 'TH', 'FR'] }) {
+  const [hh, mm] = (timeHHMM || '08:15').split(':').map(Number);
+  const now = new Date();
+  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hh, mm, 0);
+  if (start < now) start.setDate(start.getDate() + 1);
+  const end = new Date(start.getTime() + 15 * 60000);
+
+  const fmt = (d) => d.toISOString().replace(/[-:]/g, '').split('.')[0] + 'Z';
+  const rrule = days.length ? `RRULE:FREQ=WEEKLY;BYDAY=${days.join(',')}` : '';
   const ics = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
     'PRODID:-//PhilWay//Commute Alert//EN',
     'BEGIN:VEVENT',
-    `UID:philway-${Date.now()}@philway.vercel.app`, `DTSTAMP:${fmt(now)}`,
-    `DTSTART:${fmt(start)}`, `DTEND:${fmt(end)}`,
+    `UID:philway-${Date.now()}@philway.vercel.app`,
+    `DTSTAMP:${fmt(now)}`,
+    `DTSTART:${fmt(start)}`,
+    `DTEND:${fmt(end)}`,
     rrule,
     `SUMMARY:Check ${line} Train (${label || 'Commute'})`,
     `DESCRIPTION:Open live SEPTA tracking on PhilWay: https://philway.vercel.app/?line=${encodeURIComponent(line)}`,
@@ -38,7 +53,27 @@ export async function shareRideViaText({ title, routeCode, dest, nextstop, delay
   const blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = `philway-${line.toLowerCase().replace(/\s+/g, '-')}-alert.ics`; a.click(); URL.revokeObjectURL(a.href); }  // 3. Local-first Rider Reports store (swap for Supabase later) const REPORTS_KEY = 'philway_rider_reports_v1';  export function loadLocalReports() { try { const raw = JSON.parse(localStorage.getItem(REPORTS_KEY) || '[]'); const cutoff = Date.now() - 3 * 60 * 60 * 1000; return raw.filter((r) => r.createdAt > cutoff); } catch { return []; } }  export function saveLocalReport({ lineTag, vehicleId, status, note }) { const report = { id: `rep-${Date.now()}`,
+  a.download = `philway-${line.toLowerCase().replace(/\s+/g, '-')}-alert.ics`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+// 3. Local-first Rider Reports store (swap for Supabase later)
+const REPORTS_KEY = 'philway_rider_reports_v1';
+
+export function loadLocalReports() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(REPORTS_KEY) || '[]');
+    const cutoff = Date.now() - 3 * 60 * 60 * 1000;
+    return raw.filter((r) => r.createdAt > cutoff);
+  } catch {
+    return [];
+  }
+}
+
+export function saveLocalReport({ lineTag, vehicleId, status, note }) {
+  const report = {
+    id: `rep-${Date.now()}`,
     lineTag,
     vehicleId: vehicleId || null,
     status,
