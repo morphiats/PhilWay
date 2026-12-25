@@ -1,3 +1,4 @@
+import { fetchStationArrivals } from './utils/septaSchedule';
 import { shareRideViaText, downloadCommuteICS, loadLocalReports, saveLocalReport, haversineMiles } from './utils/commuterTools';
 import { Component, useEffect, useMemo, useRef, useState } from 'react';
 import * as maplibregl from 'maplibre-gl';
@@ -687,6 +688,24 @@ function PhilwayMap() {
   const [alertLabel, setAlertLabel] = useState('Work Commute');
   const [alertTime, setAlertTime] = useState('08:15');
   const [nearMeBusy, setNearMeBusy] = useState(false);
+  const [boardStation, setBoardStation] = useState(null);
+  const [boardTrains, setBoardTrains] = useState([]);
+  const [boardLoading, setBoardLoading] = useState(false);
+  const [boardError, setBoardError] = useState(null);
+
+  const openDepartureBoard = async (stationName) => {
+    setBoardStation(stationName);
+    setBoardLoading(true);
+    setBoardError(null);
+    try {
+      const trains = await fetchStationArrivals(stationName, 8);
+      setBoardTrains(trains);
+    } catch (err) {
+      setBoardError('Could not load live times right now.');
+    } finally {
+      setBoardLoading(false);
+    }
+  };
   const audioRef = useRef(null);
   const [status, setStatus] = useState({ mode: 'virtual', count: VIRTUAL_FLEET.length });
 
@@ -1737,6 +1756,12 @@ function PhilwayMap() {
             {nearMeBusy ? 'Locating…' : 'Near Me'}
           </button>
           <button
+            onClick={() => openDepartureBoard('Suburban Station')}
+            style={{ pointerEvents: 'auto', background: 'rgba(16,185,129,0.18)', color: '#a7f3d0', border: '1px solid rgba(16,185,129,0.45)', padding: '7px 10px', borderRadius: 10, cursor: 'pointer', fontSize: 11, fontWeight: 700, whiteSpace: 'nowrap' }}
+          >
+            Live Board
+          </button>
+          <button
             onClick={() => setShowAlertsModal(true)}
             style={{ pointerEvents: 'auto', background: 'rgba(10,16,30,0.88)', color: '#fde047', border: '1px solid rgba(250,204,21,0.35)', padding: '7px 10px', borderRadius: 10, cursor: 'pointer', fontSize: 11, fontWeight: 700, whiteSpace: 'nowrap' }}
           >
@@ -1847,6 +1872,66 @@ function PhilwayMap() {
       )}
 
 
+
+
+      {boardStation && (
+        <div style={{ position: 'fixed', bottom: 20, right: 20, width: 330, maxWidth: 'calc(100vw - 40px)', background: 'rgba(10,16,30,0.96)', backdropFilter: 'blur(12px)', padding: 14, borderRadius: 14, border: '1px solid rgba(16,185,129,0.45)', color: '#f8fafc', zIndex: 45, boxShadow: '0 12px 32px rgba(2,6,23,0.65)' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+            <div style={{ fontSize: 13, fontWeight: 700, color: '#a7f3d0' }}>Live Departures</div>
+            <button onClick={() => setBoardStation(null)} style={{ background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer', fontSize: 15 }}>✕</button>
+          </div>
+          <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginBottom: 10 }}>
+            {['Suburban Station', 'Jefferson Station', '30th Street Station', 'Temple University'].map((st) => (
+              <button
+                key={st}
+                onClick={() => openDepartureBoard(st)}
+                style={{
+                  fontSize: 10,
+                  fontWeight: 700,
+                  padding: '4px 8px',
+                  borderRadius: 7,
+                  border: '1px solid rgba(148,163,184,0.25)',
+                  background: boardStation === st ? '#10b981' : 'rgba(15,23,42,0.8)',
+                  color: boardStation === st ? '#020617' : '#cbd5e1',
+                  cursor: 'pointer',
+                }}
+              >
+                {st.replace(' Station', '').replace(' Street', ' St').replace(' University', '')}
+              </button>
+            ))}
+          </div>
+          {boardLoading ? (
+            <div style={{ fontSize: 12, color: '#94a3b8', padding: '12px 0' }}>Loading live SEPTA times…</div>
+          ) : boardError ? (
+            <div style={{ fontSize: 12, color: '#fda4af', padding: '8px 0' }}>{boardError}</div>
+          ) : boardTrains.length === 0 ? (
+            <div style={{ fontSize: 12, color: '#94a3b8', padding: '8px 0' }}>No upcoming trains found.</div>
+          ) : (
+            <div style={{ maxHeight: 220, overflowY: 'auto', display: 'grid', gap: 6 }}>
+              {boardTrains.map((t, i) => {
+                const isLate = t.status && t.status.toLowerCase() !== 'on time';
+                const timePart = (t.departTime || t.schedTime || '').split(' ')[1]?.slice(0, 5) || '';
+                return (
+                  <div key={`${t.trainId}-${i}`} style={{ background: 'rgba(15,23,42,0.9)', border: '1px solid rgba(148,163,184,0.18)', borderRadius: 8, padding: '7px 9px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontSize: 12, fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                        {t.destination} <span style={{ color: '#64748b', fontWeight: 600 }}>#{t.trainId}</span>
+                      </div>
+                      <div style={{ fontSize: 10, color: '#94a3b8' }}>
+                        {t.line} · Track {t.track} · {t.direction}
+                      </div>
+                    </div>
+                    <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                      <div style={{ fontSize: 12, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{timePart}</div>
+                      <div style={{ fontSize: 10, fontWeight: 700, color: isLate ? '#fda4af' : '#4ade80' }}>{t.status}</div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
 
       {showAlertsModal && (
         <div style={{ position: 'fixed', inset: 0, zIndex: 60, background: 'rgba(2,6,23,0.72)', backdropFilter: 'blur(6px)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
