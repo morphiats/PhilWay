@@ -1,7 +1,8 @@
 import { Component, useEffect, useRef, useState } from 'react';
 import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { Radio, X, Compass, Crosshair, Copy, Check } from 'lucide-react';
+import { Radio, X, Compass, Crosshair, Copy, Check, TrainFront } from 'lucide-react';
+import { haversineKm } from './lib/geo.js';
 
 const PHILLY_CENTER = [-75.163604, 39.952583];
 
@@ -111,7 +112,6 @@ function createConsistIconImage(accentHex) {
   ctx.shadowColor = accentHex;
   ctx.shadowBlur = 16;
 
-  // Tapered locomotive nose (pointing UP = 0 deg)
   ctx.fillStyle = '#f8fafc';
   ctx.strokeStyle = accentHex;
   ctx.lineWidth = 3;
@@ -125,7 +125,6 @@ function createConsistIconImage(accentHex) {
   ctx.fill();
   ctx.stroke();
 
-  // High-beam LED headlight
   ctx.shadowBlur = 14;
   ctx.shadowColor = '#fef08a';
   ctx.fillStyle = '#fef08a';
@@ -133,7 +132,6 @@ function createConsistIconImage(accentHex) {
   ctx.arc(32, 24, 5.5, 0, Math.PI * 2);
   ctx.fill();
 
-  // 3 articulated passenger cars
   ctx.shadowBlur = 8;
   ctx.shadowColor = accentHex;
   [66, 98, 130].forEach((y, i) => {
@@ -165,7 +163,7 @@ class ErrorBoundary extends Component {
     if (this.state.error) {
       return (
         <div style={{ padding: 24, background: '#050912', color: '#f8fafc', minHeight: '100vh', fontFamily: 'system-ui, sans-serif' }}>
-          <h2 style={{ marginTop: 0 }}>Philway Map Error</h2>
+          <h2 style={{ marginTop: 0 }}>PhilWay Map Error</h2>
           <pre style={{ color: '#fda4af', whiteSpace: 'pre-wrap' }}>{this.state.error.message}</pre>
         </div>
       );
@@ -190,7 +188,10 @@ const VIRTUAL_FLEET = [
 function PhilwayMap() {
   const mapContainerRef = useRef(null);
   const mapRef = useRef(null);
+  const latestVehiclesRef = useRef([]);
   const [selected, setSelected] = useState(null);
+  const [selectedStation, setSelectedStation] = useState(null);
+  const [arrivals, setArrivals] = useState([]);
   const [followId, setFollowId] = useState(null);
   const followRef = useRef(null);
   const [filter, setFilter] = useState('ALL');
@@ -205,6 +206,26 @@ function PhilwayMap() {
   useEffect(() => {
     followRef.current = followId;
   }, [followId]);
+
+  const computeArrivals = (station) => {
+    const list = latestVehiclesRef.current
+      .map((v) => {
+        const distKm = haversineKm(station.coords, v.coords);
+        const speedKmh = v.group === 'RAIL' ? 45 : 28;
+        const etaMin = Math.max(1, Math.round((distKm / speedKmh) * 60));
+        return { ...v, distKm, etaMin };
+      })
+      .sort((a, b) => a.distKm - b.distKm)
+      .slice(0, 3);
+    setArrivals(list);
+  };
+
+  useEffect(() => {
+    if (!selectedStation) return;
+    computeArrivals(selectedStation);
+    const id = setInterval(() => computeArrivals(selectedStation), 2000);
+    return () => clearInterval(id);
+  }, [selectedStation]);
 
   useEffect(() => {
     if (!mapContainerRef.current) return;
@@ -229,11 +250,7 @@ function PhilwayMap() {
     mapRef.current = map;
 
     map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'bottom-right');
-
-    // Release camera lock when the user drags manually
-    map.on('dragstart', () => {
-      setFollowId(null);
-    });
+    map.on('dragstart', () => setFollowId(null));
 
     const fleet = VIRTUAL_FLEET.map((t) => ({ ...t, trail: [] }));
     const liveVehicles = new Map();
@@ -246,6 +263,7 @@ function PhilwayMap() {
       const vehicleSrc = map.getSource('septa-vehicles');
       const trailSrc = map.getSource('septa-trails');
       let followedTarget = null;
+      const snapshot = [];
 
       if (vehicleSrc && trailSrc) {
         const vehicleFeatures = [];
@@ -261,6 +279,18 @@ function PhilwayMap() {
 
           vt.trail.push(sampled.coords);
           if (vt.trail.length > 26) vt.trail.shift();
+
+          snapshot.push({
+            id: vt.id,
+            group: vt.group,
+            tag: vt.tag,
+            color: vt.color,
+            title: vt.title,
+            dest: vt.dest,
+            late: 0,
+            delayLabel: 'On time',
+            coords: sampled.coords,
+          });
 
           if (followRef.current === vt.id) {
             followedTarget = { coords: sampled.coords, bearing };
@@ -302,6 +332,18 @@ function PhilwayMap() {
           v.trail.push([...v.current]);
           if (v.trail.length > 20) v.trail.shift();
 
+          snapshot.push({
+            id: v.meta.id,
+            group: v.meta.group,
+            tag: v.meta.tag,
+            color: v.meta.color,
+            title: v.meta.title,
+            dest: v.meta.dest,
+            late: v.meta.late,
+            delayLabel: v.meta.delayLabel,
+            coords: [...v.current],
+          });
+
           if (followRef.current === v.meta.id) {
             followedTarget = { coords: v.current, bearing: v.bearing };
           }
@@ -323,12 +365,14 @@ function PhilwayMap() {
           });
         });
 
+        latestVehiclesRef.current = snapshot;
+
         const trolleySrc = map.getSource('septa-trolleys');
         if (trolleySrc) {
           const showTrolleys = activeFilter === 'ALL' || activeFilter === 'TROLLEY';
           const trolleyFeatures = showTrolleys
             ? TROLLEY_PATHS.map((path, idx) => {
-                const offset = ((frameCount * 0.00055) + idx * 0.45) % 1;
+                const offset = (frameCount * 0.00055 + idx * 0.45) % 1;
                 const sampled = samplePath(path, offset);
                 return {
                   type: 'Feature',
@@ -339,6 +383,7 @@ function PhilwayMap() {
             : [];
           trolleySrc.setData({ type: 'FeatureCollection', features: trolleyFeatures });
         }
+
         vehicleSrc.setData({ type: 'FeatureCollection', features: vehicleFeatures });
         trailSrc.setData({ type: 'FeatureCollection', features: trailFeatures });
 
@@ -463,10 +508,14 @@ function PhilwayMap() {
         type: 'geojson',
         data: {
           type: 'FeatureCollection',
-          features: STATIONS.map((s) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: s.coords }, properties: { name: s.name } })),
+          features: STATIONS.map((s) => ({
+            type: 'Feature',
+            geometry: { type: 'Point', coordinates: s.coords },
+            properties: { id: s.id, name: s.name },
+          })),
         },
       });
-      map.addLayer({ id: 'septa-stations-dot', type: 'circle', source: 'septa-stations', paint: { 'circle-radius': 5, 'circle-color': '#38bdf8', 'circle-stroke-width': 2, 'circle-stroke-color': '#050912' } });
+      map.addLayer({ id: 'septa-stations-dot', type: 'circle', source: 'septa-stations', paint: { 'circle-radius': 6, 'circle-color': '#38bdf8', 'circle-stroke-width': 2, 'circle-stroke-color': '#050912' } });
       map.addLayer({
         id: 'septa-stations-label',
         type: 'symbol',
@@ -517,11 +566,26 @@ function PhilwayMap() {
       map.on('click', 'septa-vehicles-icons', (e) => {
         const feat = e.features?.[0];
         if (!feat) return;
+        setSelectedStation(null);
         map.easeTo({ center: feat.geometry.coordinates, zoom: 15.2, duration: 600 });
         setSelected({ ...feat.properties, late: Number(feat.properties.late) || 0 });
       });
+
+      map.on('click', 'septa-stations-dot', (e) => {
+        const feat = e.features?.[0];
+        if (!feat) return;
+        const st = STATIONS.find((s) => s.id === feat.properties.id);
+        if (!st) return;
+        setSelected(null);
+        setFollowId(null);
+        setSelectedStation(st);
+        map.easeTo({ center: st.coords, zoom: st.zoom, duration: 600 });
+      });
+
       map.on('mouseenter', 'septa-vehicles-icons', () => { map.getCanvas().style.cursor = 'pointer'; });
       map.on('mouseleave', 'septa-vehicles-icons', () => { map.getCanvas().style.cursor = ''; });
+      map.on('mouseenter', 'septa-stations-dot', () => { map.getCanvas().style.cursor = 'pointer'; });
+      map.on('mouseleave', 'septa-stations-dot', () => { map.getCanvas().style.cursor = ''; });
 
       pollSEPTA();
       tick();
@@ -538,6 +602,8 @@ function PhilwayMap() {
 
   const jumpTo = (station) => {
     setFollowId(null);
+    setSelected(null);
+    setSelectedStation(station);
     mapRef.current?.flyTo({
       center: station.coords,
       zoom: station.zoom,
@@ -563,8 +629,7 @@ function PhilwayMap() {
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
           <div style={{ pointerEvents: 'auto', display: 'flex', gap: 8, alignItems: 'center', background: 'rgba(10,16,30,0.88)', backdropFilter: 'blur(10px)', padding: '8px 12px', borderRadius: 12, border: '1px solid rgba(148,163,184,0.2)' }}>
             <Compass size={16} color="#38bdf8" />
-            <strong style={{ fontSize: 13, letterSpacing: '0.04em' }}>
-PhilWay</strong>
+            <strong style={{ fontSize: 13, letterSpacing: '0.04em' }}>PhilWay</strong>
             <span style={{ fontSize: 11, padding: '2px 7px', borderRadius: 99, background: 'rgba(56,189,248,0.2)', color: '#38bdf8', display: 'flex', alignItems: 'center', gap: 4 }}>
               <Radio size={11} />
               {status.mode.toUpperCase()} · {status.count}
@@ -576,7 +641,7 @@ PhilWay</strong>
               <button
                 key={s.id}
                 onClick={() => jumpTo(s)}
-                style={{ background: 'rgba(10,16,30,0.86)', color: '#e2e8f0', border: '1px solid rgba(148,163,184,0.25)', padding: '7px 11px', borderRadius: 99, cursor: 'pointer', fontSize: 12 }}
+                style={{ background: selectedStation?.id === s.id ? 'rgba(56,189,248,0.22)' : 'rgba(10,16,30,0.86)', color: '#e2e8f0', border: selectedStation?.id === s.id ? '1px solid #38bdf8' : '1px solid rgba(148,163,184,0.25)', padding: '7px 11px', borderRadius: 99, cursor: 'pointer', fontSize: 12 }}
               >
                 {s.label}
               </button>
@@ -647,6 +712,33 @@ PhilWay</strong>
               <Crosshair size={12} />
               {isFollowing ? 'Following' : 'Follow'}
             </button>
+          </div>
+        </div>
+      )}
+
+      {selectedStation && (
+        <div style={{ position: 'absolute', bottom: 20, left: 20, width: 295, background: 'rgba(10,16,30,0.93)', backdropFilter: 'blur(12px)', padding: 14, borderRadius: 14, border: '1px solid rgba(56,189,248,0.45)' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <TrainFront size={14} color="#38bdf8" />
+              <span style={{ fontSize: 13, fontWeight: 700 }}>{selectedStation.name}</span>
+            </div>
+            <button onClick={() => setSelectedStation(null)} style={{ background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer' }}><X size={15} /></button>
+          </div>
+          <div style={{ fontSize: 10, textTransform: 'uppercase', letterSpacing: '0.06em', color: '#94a3b8', marginBottom: 8 }}>Nearest Arrivals (Est.)</div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+            {arrivals.map((a) => (
+              <div key={a.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: 'rgba(30,41,59,0.6)', padding: '7px 9px', borderRadius: 9, borderLeft: `3px solid ${a.color}` }}>
+                <div>
+                  <div style={{ fontSize: 12, fontWeight: 600 }}>{a.title}</div>
+                  <div style={{ fontSize: 11, color: '#94a3b8' }}>To {a.dest}</div>
+                </div>
+                <div style={{ textAlign: 'right' }}>
+                  <div style={{ fontSize: 12, fontWeight: 700, color: '#38bdf8' }}>~{a.etaMin} min</div>
+                  <div style={{ fontSize: 10, color: a.late >= 6 ? '#f87171' : a.late >= 1 ? '#fbbf24' : '#34d399' }}>{a.delayLabel}</div>
+                </div>
+              </div>
+            ))}
           </div>
         </div>
       )}
