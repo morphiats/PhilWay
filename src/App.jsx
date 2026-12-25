@@ -495,132 +495,119 @@ function getDelayStyle(lateMinutes) {
 }
 
 function createVehicleIconImage(accentHex, kind = 'rail') {
-  const width = 76;
-  const height = 184;
+  const width = 96;
+  const height = 220;
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
   const ctx = canvas.getContext('2d');
   const cx = width / 2;
 
-  // Soft ground shadow so vehicles anchor onto the 3D streets
-  ctx.save();
-  ctx.fillStyle = 'rgba(2, 6, 23, 0.55)';
+  // 1. Volumetric headlight beam cone ahead of the vehicle
+  const beamGrad = ctx.createLinearGradient(cx, 38, cx, 2);
+  beamGrad.addColorStop(0, 'rgba(254, 249, 195, 0.55)');
+  beamGrad.addColorStop(1, 'rgba(254, 249, 195, 0)');
+  ctx.fillStyle = beamGrad;
   ctx.beginPath();
-  ctx.ellipse(cx + 3, 98, kind === 'bus' ? 17 : 14, kind === 'bus' ? 54 : 74, 0, 0, Math.PI * 2);
+  ctx.moveTo(cx - 10, 38);
+  ctx.lineTo(cx - 26, 2);
+  ctx.lineTo(cx + 26, 2);
+  ctx.lineTo(cx + 10, 38);
+  ctx.closePath();
+  ctx.fill();
+
+  // 2. Ground contact shadow
+  ctx.save();
+  ctx.fillStyle = 'rgba(2, 6, 23, 0.72)';
+  ctx.beginPath();
+  ctx.ellipse(cx + 5, 118, kind === 'bus' ? 20 : 17, kind === 'bus' ? 62 : 84, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
 
-  if (kind === 'bus') {
-    // Transit bus / coach: wider rounded chassis + roof HVAC pods
+  // Helper to draw an extruded 3D box (side walls + lit roof deck)
+  const drawExtrudedCar = (x, y, w, h, radius, roofColor, wallColor, isLead = false) => {
+    const depth = 6; // isometric vertical extrusion offset
+
+    // Lower 3D side chassis wall
+    ctx.fillStyle = wallColor;
+    ctx.beginPath();
+    ctx.roundRect(x - w / 2 + 2, y + depth, w, h, radius);
+    ctx.fill();
+
+    // Glowing side window strip along the extruded wall
+    ctx.fillStyle = accentHex;
+    ctx.globalAlpha = 0.75;
+    ctx.fillRect(x + w / 2 - 1, y + depth + 6, 2.5, h - 12);
+    ctx.globalAlpha = 1;
+
+    // Upper roof deck with neon edge glow
+    ctx.save();
     ctx.shadowColor = accentHex;
     ctx.shadowBlur = 16;
-    ctx.fillStyle = '#0f172a';
+    ctx.fillStyle = roofColor;
     ctx.strokeStyle = accentHex;
-    ctx.lineWidth = 3;
+    ctx.lineWidth = 2.6;
     ctx.beginPath();
-    ctx.roundRect(cx - 16, 38, 32, 112, 10);
+    ctx.roundRect(x - w / 2, y, w, h, radius);
     ctx.fill();
     ctx.stroke();
+    ctx.restore();
 
-    // Windshield & dual LED beams
-    ctx.shadowBlur = 0;
-    ctx.fillStyle = '#e2e8f0';
-    ctx.beginPath();
-    ctx.roundRect(cx - 12, 43, 24, 14, 4);
-    ctx.fill();
-
-    ctx.shadowColor = '#fef08a';
-    ctx.shadowBlur = 10;
-    ctx.fillStyle = '#fef9c3';
-    ctx.beginPath();
-    ctx.arc(cx - 10, 40, 3.2, 0, Math.PI * 2);
-    ctx.arc(cx + 10, 40, 3.2, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Roof AC pods & side window strip
-    ctx.shadowBlur = 8;
-    ctx.shadowColor = accentHex;
-    ctx.fillStyle = accentHex;
-    ctx.globalAlpha = 0.85;
-    ctx.fillRect(cx - 8, 66, 16, 18);
-    ctx.fillRect(cx - 8, 104, 16, 18);
+    // Center neon roof spine
+    ctx.fillStyle = '#f8fafc';
+    ctx.globalAlpha = 0.9;
+    ctx.fillRect(x - 2.5, y + 8, 5, h - 16);
     ctx.globalAlpha = 1;
-    ctx.strokeStyle = 'rgba(248, 250, 252, 0.55)';
-    ctx.lineWidth = 1.5;
-    ctx.strokeRect(cx - 13, 62, 26, 80);
-  } else if (kind === 'trolley') {
-    // Streetcar / trolley: slim body + center pantograph rail
-    ctx.shadowColor = accentHex;
-    ctx.shadowBlur = 15;
-    ctx.fillStyle = '#111827';
-    ctx.strokeStyle = accentHex;
-    ctx.lineWidth = 2.8;
-    ctx.beginPath();
-    ctx.roundRect(cx - 12, 28, 24, 128, 7);
-    ctx.fill();
-    ctx.stroke();
 
-    // Pantograph / overhead collector spine
+    if (isLead) {
+      // Crisp windshield visor
+      ctx.fillStyle = '#0f172a';
+      ctx.beginPath();
+      ctx.roundRect(x - w / 2 + 4, y + 5, w - 8, 12, 3);
+      ctx.fill();
+
+      // Dual LED headlights
+      ctx.save();
+      ctx.shadowColor = '#fef08a';
+      ctx.shadowBlur = 12;
+      ctx.fillStyle = '#fef9c3';
+      ctx.beginPath();
+      ctx.arc(x - w / 2 + 6, y + 3, 3.2, 0, Math.PI * 2);
+      ctx.arc(x + w / 2 - 6, y + 3, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  };
+
+  if (kind === 'bus') {
+    // 3D Transit Bus / Coach
+    drawExtrudedCar(cx, 44, 34, 124, 9, '#1e1b4b', '#090d16', true);
+    // Roof HVAC pods
+    ctx.fillStyle = accentHex;
+    ctx.fillRect(cx - 10, 74, 20, 22);
+    ctx.fillRect(cx - 10, 114, 20, 22);
+  } else if (kind === 'trolley') {
+    // 3D Streetcar / Trolley with overhead pantograph diamond
+    drawExtrudedCar(cx, 36, 26, 138, 7, '#064e3b', '#051b14', true);
     ctx.strokeStyle = '#f8fafc';
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.moveTo(cx, 44);
-    ctx.lineTo(cx, 140);
-    ctx.moveTo(cx - 11, 92);
-    ctx.lineTo(cx + 11, 92);
-    ctx.stroke();
-
-    // Headlight
-    ctx.shadowColor = '#fef08a';
-    ctx.shadowBlur = 12;
-    ctx.fillStyle = '#fef08a';
-    ctx.beginPath();
-    ctx.arc(cx, 33, 4.5, 0, Math.PI * 2);
-    ctx.fill();
-  } else {
-    // Rapid transit / Regional Rail consist: aerodynamic nose + articulated cars
-    ctx.shadowColor = accentHex;
-    ctx.shadowBlur = 18;
-    ctx.fillStyle = '#f8fafc';
-    ctx.strokeStyle = accentHex;
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.moveTo(cx, 10);
-    ctx.lineTo(cx + 15, 38);
-    ctx.lineTo(cx + 15, 64);
-    ctx.lineTo(cx - 15, 64);
-    ctx.lineTo(cx - 15, 38);
+    ctx.moveTo(cx - 11, 95);
+    ctx.lineTo(cx, 82);
+    ctx.lineTo(cx + 11, 95);
+    ctx.lineTo(cx, 108);
     ctx.closePath();
-    ctx.fill();
     ctx.stroke();
+  } else {
+    // 3-Car Articulated 3D Train Consist
+    drawExtrudedCar(cx, 24, 30, 52, 8, '#0f172a', '#020617', true);
+    drawExtrudedCar(cx, 82, 30, 50, 5, '#0f172a', '#020617', false);
+    drawExtrudedCar(cx, 138, 30, 50, 6, '#0f172a', '#020617', false);
 
-    ctx.shadowColor = '#fef08a';
-    ctx.shadowBlur = 14;
-    ctx.fillStyle = '#fef08a';
-    ctx.beginPath();
-    ctx.arc(cx, 26, 5.5, 0, Math.PI * 2);
-    ctx.fill();
-
-    [69, 102, 135].forEach((y, i) => {
-      ctx.globalAlpha = 1 - i * 0.18;
-      ctx.shadowColor = accentHex;
-      ctx.shadowBlur = 10;
-      ctx.fillStyle = '#0f172a';
-      ctx.strokeStyle = accentHex;
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.roundRect(cx - 13, y, 26, 27, 5);
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.shadowBlur = 0;
-      ctx.fillStyle = accentHex;
-      ctx.fillRect(cx - 8, y + 6, 16, 4.5);
-      ctx.fillStyle = 'rgba(226, 232, 240, 0.7)';
-      ctx.fillRect(cx - 8, y + 14, 16, 5);
-    });
-    ctx.globalAlpha = 1;
+    // Articulated couplers between cars
+    ctx.fillStyle = accentHex;
+    ctx.fillRect(cx - 8, 76, 16, 6);
+    ctx.fillRect(cx - 8, 132, 16, 6);
   }
 
   return { width, height, data: ctx.getImageData(0, 0, width, height).data };
@@ -1129,6 +1116,15 @@ function PhilwayMap() {
     };
 
     map.on('load', () => {
+      if (map.setFog) {
+        map.setFog({
+          color: '#050912',
+          'high-color': '#0f172a',
+          'horizon-blend': 0.14,
+          'space-color': '#020617',
+          'star-intensity': 0.25,
+        });
+      }
       map.addImage('consist-l1', createVehicleIconImage('#00c8ff', 'rail'), { pixelRatio: 2 });
       map.addImage('consist-b1', createVehicleIconImage('#ff8a00', 'rail'), { pixelRatio: 2 });
       map.addImage('consist-rail-ok', createVehicleIconImage('#10b981', 'rail'), { pixelRatio: 2 });
@@ -1238,7 +1234,7 @@ function PhilwayMap() {
         source: 'septa-vehicles',
         layout: {
           'icon-image': ['get', 'icon'],
-          'icon-size': ['interpolate', ['linear'], ['zoom'], 10, 0.52, 13, 0.85, 15, 1.24],
+          'icon-size': ['interpolate', ['linear'], ['zoom'], 10, 0.62, 13, 1.02, 15, 1.48],
           'icon-rotate': ['get', 'bearing'],
           'icon-rotation-alignment': 'map',
           'icon-allow-overlap': true,
