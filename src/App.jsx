@@ -1,4 +1,4 @@
-const SUPPORT_STRIPE_URL = 'https://buy.stripe.com/YOUR_REAL_LINK'; // Replace with your blockPad Core LLC Stripe Payment Link
+const SUPPORT_STRIPE_URL = 'https://buy.stripe.com/YOUR_ACTUAL_STRIPE_CODE'; // Replace with your blockPad Core LLC Stripe Payment Link
 import { recordRouteCheck, predictCurrentRoute } from './utils/routeLearning';
 import { fetchStationArrivals } from './utils/septaSchedule';
 import { shareRideViaText, downloadCommuteICS, loadLocalReports, saveLocalReport, fetchRemoteReports, submitRemoteReport, haversineMiles } from './utils/commuterTools';
