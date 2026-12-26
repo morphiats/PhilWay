@@ -1672,7 +1672,7 @@ function PhilwayMap() {
                   }
                 }}
                 placeholder="Search line, stop, or directions"
-                style={{ flex: 1, background: 'transparent', border: 'none', outline: 'none', color: '#f8fafc', fontSize: 12 }}
+                style={{ flex: '1 1 180px', minWidth: 0, background: 'transparent', border: 'none', outline: 'none', color: '#f8fafc', fontSize: 12 }}
               />
               {(query || routeFilter) && (
                 <button onClick={clearSearch} style={{ background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer', padding: 0, display: 'flex' }}>
