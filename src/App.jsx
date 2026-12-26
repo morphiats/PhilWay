@@ -1,4 +1,4 @@
-const SUPPORT_STRIPE_URL = 'https://buy.stripe.com/YOUR_REAL_LINK_ID'; // Replace with your blockPad Core LLC Stripe Payment Link
+const SUPPORT_STRIPE_URL = 'https://www.paypal.com/paypalme/warech'; // Replace with your blockPad Core LLC Stripe Payment Link
 import { recordRouteCheck, predictCurrentRoute } from './utils/routeLearning';
 import { fetchStationArrivals } from './utils/septaSchedule';
 import { shareRideViaText, downloadCommuteICS, loadLocalReports, saveLocalReport, fetchRemoteReports, submitRemoteReport, haversineMiles } from './utils/commuterTools';
@@ -2105,7 +2105,7 @@ function PhilwayMap() {
               ))}
             </div>
             <div style={{ borderTop: '1px solid rgba(148,163,184,0.18)', paddingTop: 10, fontSize: 11, color: '#94a3b8', textAlign: 'center' }}>
-              © 2026 blockPad Core LLC · Payments processed securely via Stripe
+              © 2026 blockPad Core LLC · Payments processed securely via PayPal
             </div>
           </div>
         </div>
