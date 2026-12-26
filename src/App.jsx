@@ -1,3 +1,4 @@
+const SUPPORT_STRIPE_URL = 'https://buy.stripe.com/YOUR_REAL_LINK'; // Replace with your blockPad Core LLC Stripe Payment Link
 import { recordRouteCheck, predictCurrentRoute } from './utils/routeLearning';
 import { fetchStationArrivals } from './utils/septaSchedule';
 import { shareRideViaText, downloadCommuteICS, loadLocalReports, saveLocalReport, fetchRemoteReports, submitRemoteReport, haversineMiles } from './utils/commuterTools';
@@ -680,6 +681,7 @@ function PhilwayMap() {
   const [audioOn, setAudioOn] = useState(false);
   const [clockStr, setClockStr] = useState(() => new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }));
   const [showAlertsModal, setShowAlertsModal] = useState(false);
+  const [showSupportModal, setShowSupportModal] = useState(false);
   const [alertsTab, setAlertsTab] = useState('reports');
   const [reports, setReports] = useState(() => loadLocalReports());
   useEffect(() => {
@@ -1803,6 +1805,23 @@ function PhilwayMap() {
             Alerts{reports.length ? ` (${reports.length})` : ''}
           </button>
           <button
+            onClick={() => setShowSupportModal(true)}
+            style={{
+              pointerEvents: 'auto',
+              background: 'rgba(10,16,30,0.88)',
+              color: '#38bdf8',
+              border: '1px solid rgba(56,189,248,0.4)',
+              padding: '7px 10px',
+              borderRadius: 10,
+              cursor: 'pointer',
+              fontSize: 11,
+              fontWeight: 700,
+              whiteSpace: 'nowrap',
+            }}
+          >
+            Support
+          </button>
+          <button
             onClick={toggleAudio}
             title={audioOn ? 'Mute city ambience' : 'Play city ambience'}
             style={{
@@ -2020,6 +2039,77 @@ function PhilwayMap() {
         </div>
       )}
 
+      {showSupportModal && (
+        <div
+          onClick={() => setShowSupportModal(false)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(2,6,23,0.72)',
+            backdropFilter: 'blur(6px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 9999,
+            padding: 16,
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              background: '#0f172a',
+              border: '1px solid rgba(148,163,184,0.25)',
+              borderRadius: 16,
+              padding: '22px 24px',
+              maxWidth: 380,
+              width: '100%',
+              color: '#e2e8f0',
+              boxShadow: '0 20px 50px rgba(0,0,0,0.5)',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+              <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: '#f8fafc' }}>
+                Support PhilWay
+              </h3>
+              <button
+                onClick={() => setShowSupportModal(false)}
+                style={{ background: 'transparent', border: 'none', color: '#94a3b8', cursor: 'pointer', fontSize: 18, lineHeight: 1 }}
+              >
+                ×
+              </button>
+            </div>
+            <p style={{ margin: '0 0 16px', fontSize: 13, lineHeight: 1.5, color: '#cbd5e1' }}>
+              PhilWay is free and ad-free. If it helps your commute, pay what you want to help cover live data and server costs.
+            </p>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8, marginBottom: 14 }}>
+              {['$3', '$5', 'Custom'].map((label) => (
+                <a
+                  key={label}
+                  href={SUPPORT_STRIPE_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{
+                    textAlign: 'center',
+                    padding: '9px 0',
+                    borderRadius: 10,
+                    background: 'rgba(16,185,129,0.18)',
+                    border: '1px solid rgba(16,185,129,0.45)',
+                    color: '#a7f3d0',
+                    textDecoration: 'none',
+                    fontSize: 13,
+                    fontWeight: 700,
+                  }}
+                >
+                  {label}
+                </a>
+              ))}
+            </div>
+            <div style={{ borderTop: '1px solid rgba(148,163,184,0.18)', paddingTop: 10, fontSize: 11, color: '#94a3b8', textAlign: 'center' }}>
+              © 2026 blockPad Core LLC · Payments processed securely via Stripe
+            </div>
+          </div>
+        </div>
+      )}
       {showAlertsModal && (
         <div style={{ position: 'fixed', inset: 0, zIndex: 60, background: 'rgba(2,6,23,0.72)', backdropFilter: 'blur(6px)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
           <div style={{ width: '100%', maxWidth: 380, background: 'rgba(10,16,30,0.96)', border: '1px solid rgba(148,163,184,0.3)', borderRadius: 16, padding: 16, color: '#f8fafc' }}>
