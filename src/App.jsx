@@ -1458,7 +1458,7 @@ function PhilwayMap() {
         id: 'septa-trains-3d-extrusion',
         type: 'fill-extrusion',
         source: 'septa-trains-3d',
-        minzoom: 12.2,
+        minzoom: 10.5,
         paint: {
           'fill-extrusion-color': ['get', 'color'],
           'fill-extrusion-height': ['get', 'height'],
@@ -1491,10 +1491,10 @@ function PhilwayMap() {
         },
         paint: {
           'icon-opacity': [
-            'case',
-            ['in', ['get', 'group'], ['literal', ['L1', 'B1', 'RAIL']]],
-            ['interpolate', ['linear'], ['zoom'], 13.8, 0.95, 14.6, 0.12],
-            0.88,
+            'interpolate', ['linear'], ['zoom'],
+            10, 0.85,
+            14, 0.95,
+            16, 0.75,
           ],
         },
       });
