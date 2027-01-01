@@ -621,7 +621,7 @@ function PhilWaySubwazeOverlay({ mapRef, trainsWebglRef }) {
         const rect = canvas.getBoundingClientRect();
         const w = rect.width;
         const h = rect.height;
-        const scale = THREE.MathUtils.clamp(Math.pow(1.22, zoom - 14.5), 0.35, 2.2);
+        const scale = THREE.MathUtils.clamp(Math.pow(1.28, zoom - 14.2), 0.85, 3.2);
 
         for (const t of trains) {
           if (!t || !Array.isArray(t.coords) || t.coords.length !== 2) continue;
@@ -1882,9 +1882,9 @@ function PhilwayMap() {
         source: 'septa-vehicles',
         filter: ['in', ['get', 'group'], ['literal', ['L1', 'B1', 'RAIL']]],
         paint: {
-          'circle-radius': ['interpolate', ['linear'], ['zoom'], 12, 6, 16, 16],
+          'circle-radius': ['interpolate', ['linear'], ['zoom'], 12, 4, 16, 8],
           'circle-color': ['coalesce', ['get', 'color'], '#00c8ff'],
-          'circle-opacity': 0.85,
+          'circle-opacity': 0.35,
           'circle-stroke-width': 3,
           'circle-stroke-color': '#ffffff',
         },
