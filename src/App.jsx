@@ -570,6 +570,7 @@ function createSubwazeTrainLayer(getTrainsRef) {
       group.add(car);
     }
 
+    group.traverse((obj) => { if (obj.isMesh) obj.frustumCulled = false; });
     return group;
   }
 
@@ -646,8 +647,11 @@ function createSubwazeTrainLayer(getTrainsRef) {
         .makeTranslation(originMerc.x, originMerc.y, originMerc.z)
         .scale(new THREE.Vector3(scale, -scale, scale));
 
-      camera.projectionMatrix = m.multiply(l);
+      camera.projectionMatrix.copy(m.multiply(l));
+      camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+      camera.matrixWorldInverse.identity();
       renderer.resetState();
+      gl.enable(gl.DEPTH_TEST);
       renderer.render(scene, camera);
       if (consistMeshes.size > 0) mapRef?.triggerRepaint();
     },
