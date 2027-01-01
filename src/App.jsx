@@ -2412,7 +2412,7 @@ function PhilwayMap() {
     <div style={{ width: '100%', height: '100vh', position: 'relative', overflow: 'hidden', background: '#050912', color: '#f8fafc', fontFamily: 'system-ui, sans-serif' }}>
       <div style={{ position: 'relative', width: '100%', height: '100%' }}>
         <div ref={mapContainerRef} style={{ width: '100%', height: '100%' }} />
-        <PhilWaySubwazeOverlay mapRef={mapRef} trainsWebglRef={trainsWebglRef} selectedVehicle={selectedVehicle} />
+        <PhilWaySubwazeOverlay mapRef={mapRef} trainsWebglRef={trainsWebglRef} selectedVehicle={null} />
       </div>
 
       <div style={{ position: 'absolute', top: 12, left: 12, right: 12, paddingRight: 168, display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'flex-start', pointerEvents: 'none' }}>
