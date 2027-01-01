@@ -507,91 +507,167 @@ function createVehicleIconImage(accentHex, kind = 'rail') {
   const ctx = canvas.getContext('2d');
   const cx = width / 2;
 
-  // 1. Volumetric headlight beam cone ahead of the vehicle
-  const beamGrad = ctx.createLinearGradient(cx, 38, cx, 2);
-  beamGrad.addColorStop(0, 'rgba(254, 249, 195, 0.55)');
-  beamGrad.addColorStop(1, 'rgba(254, 249, 195, 0)');
+  // 1. Soft forward LED headlight cone
+  const beamGrad = ctx.createLinearGradient(cx, 32, cx, 2);
+  beamGrad.addColorStop(0, 'rgba(255, 255, 255, 0.50)');
+  beamGrad.addColorStop(0.5, 'rgba(224, 242, 254, 0.18)');
+  beamGrad.addColorStop(1, 'rgba(224, 242, 254, 0)');
   ctx.fillStyle = beamGrad;
   ctx.beginPath();
-  ctx.moveTo(cx - 10, 38);
-  ctx.lineTo(cx - 26, 2);
-  ctx.lineTo(cx + 26, 2);
-  ctx.lineTo(cx + 10, 38);
+  ctx.moveTo(cx - 10, 32);
+  ctx.lineTo(cx - 24, 2);
+  ctx.lineTo(cx + 24, 2);
+  ctx.lineTo(cx + 10, 32);
   ctx.closePath();
   ctx.fill();
 
-  // 2. Ground contact shadow
+  // 2. Ground contact shadow + subtle route underglow
   ctx.save();
-  ctx.fillStyle = 'rgba(2, 6, 23, 0.72)';
+  ctx.shadowColor = accentHex;
+  ctx.shadowBlur = 14;
+  ctx.fillStyle = 'rgba(2, 6, 23, 0.78)';
   ctx.beginPath();
-  ctx.ellipse(cx + 5, 118, kind === 'bus' ? 20 : 17, kind === 'bus' ? 62 : 84, 0, 0, Math.PI * 2);
+  ctx.ellipse(cx + 3, 114, kind === 'bus' ? 19 : 16, kind === 'bus' ? 62 : 88, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
 
-  // Helper to draw an extruded 3D box (side walls + lit roof deck)
+  // Helper for bus/trolley
   const drawExtrudedCar = (x, y, w, h, radius, roofColor, wallColor, isLead = false) => {
-    const depth = 6; // isometric vertical extrusion offset
-
-    // Lower 3D side chassis wall
+    const depth = 5;
     ctx.fillStyle = wallColor;
     ctx.beginPath();
     ctx.roundRect(x - w / 2 + 2, y + depth, w, h, radius);
     ctx.fill();
 
-    // Glowing side window strip along the extruded wall
-    ctx.fillStyle = accentHex;
-    ctx.globalAlpha = 0.75;
-    ctx.fillRect(x + w / 2 - 1, y + depth + 6, 2.5, h - 12);
-    ctx.globalAlpha = 1;
-
-    // Upper roof deck with neon edge glow
     ctx.save();
     ctx.shadowColor = accentHex;
-    ctx.shadowBlur = 16;
+    ctx.shadowBlur = 12;
     ctx.fillStyle = roofColor;
     ctx.strokeStyle = accentHex;
-    ctx.lineWidth = 2.6;
+    ctx.lineWidth = 2.2;
     ctx.beginPath();
     ctx.roundRect(x - w / 2, y, w, h, radius);
     ctx.fill();
     ctx.stroke();
     ctx.restore();
 
-    // Center neon roof spine
-    ctx.fillStyle = '#f8fafc';
-    ctx.globalAlpha = 0.9;
-    ctx.fillRect(x - 2.5, y + 8, 5, h - 16);
-    ctx.globalAlpha = 1;
-
     if (isLead) {
-      // Crisp windshield visor
       ctx.fillStyle = '#0f172a';
       ctx.beginPath();
       ctx.roundRect(x - w / 2 + 4, y + 5, w - 8, 12, 3);
       ctx.fill();
-
-      // Dual LED headlights
-      ctx.save();
-      ctx.shadowColor = '#fef08a';
-      ctx.shadowBlur = 12;
       ctx.fillStyle = '#fef9c3';
       ctx.beginPath();
-      ctx.arc(x - w / 2 + 6, y + 3, 3.2, 0, Math.PI * 2);
-      ctx.arc(x + w / 2 - 6, y + 3, 3.2, 0, Math.PI * 2);
+      ctx.arc(x - w / 2 + 6, y + 3, 2.8, 0, Math.PI * 2);
+      ctx.arc(x + w / 2 - 6, y + 3, 2.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  };
+
+  // Subwaze.io-style metallic subway / rail car
+  const drawSubwazeCar = (x, y, w, h, isLead = false, isTail = false) => {
+    const rTop = isLead ? 10 : 4;
+    const rBot = isTail ? 10 : 4;
+
+    // 3D lower chassis edge
+    ctx.fillStyle = '#0f172a';
+    ctx.beginPath();
+    ctx.roundRect(x - w / 2 + 2, y + 4, w, h, [rTop, rTop, rBot, rBot]);
+    ctx.fill();
+
+    // Brushed metallic stainless-steel roof gradient
+    const bodyGrad = ctx.createLinearGradient(x - w / 2, y, x + w / 2, y);
+    bodyGrad.addColorStop(0, '#64748b');
+    bodyGrad.addColorStop(0.22, '#cbd5e1');
+    bodyGrad.addColorStop(0.5, '#f8fafc');
+    bodyGrad.addColorStop(0.78, '#cbd5e1');
+    bodyGrad.addColorStop(1, '#475569');
+
+    ctx.save();
+    ctx.fillStyle = bodyGrad;
+    ctx.strokeStyle = 'rgba(15, 23, 42, 0.85)';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.roundRect(x - w / 2, y, w, h, [rTop, rTop, rBot, rBot]);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    // Route-colored racing stripes along both sides
+    ctx.fillStyle = accentHex;
+    ctx.fillRect(x - w / 2 + 1.5, y + (isLead ? 11 : 4), 3.2, h - (isLead || isTail ? 15 : 8));
+    ctx.fillRect(x + w / 2 - 4.7, y + (isLead ? 11 : 4), 3.2, h - (isLead || isTail ? 15 : 8));
+
+    // Recessed center roof spine & HVAC pods
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.14)';
+    ctx.fillRect(x - 6, y + 10, 12, h - 20);
+    ctx.fillStyle = 'rgba(71, 85, 105, 0.45)';
+    ctx.beginPath();
+    ctx.roundRect(x - 5, y + h * 0.28, 10, 9, 2);
+    ctx.roundRect(x - 5, y + h * 0.62, 10, 9, 2);
+    ctx.fill();
+
+    // Segmented lit side windows (subtle warm-white cabin glow)
+    ctx.fillStyle = '#0f172a';
+    const winStart = isLead ? y + 16 : y + 7;
+    const winCount = isLead ? 3 : 4;
+    for (let i = 0; i < winCount; i++) {
+      const wy = winStart + i * 10;
+      if (wy + 6 < y + h - (isTail ? 12 : 4)) {
+        ctx.fillRect(x - w / 2 + 5.5, wy, 2.2, 6);
+        ctx.fillRect(x + w / 2 - 7.7, wy, 2.2, 6);
+      }
+    }
+
+    if (isLead) {
+      // Dark tinted wrap-around cab windshield
+      ctx.fillStyle = '#020617';
+      ctx.beginPath();
+      ctx.roundRect(x - w / 2 + 4, y + 4, w - 8, 9, [5, 5, 2, 2]);
+      ctx.fill();
+
+      // Subtle windshield reflection
+      ctx.fillStyle = 'rgba(148, 163, 184, 0.35)';
+      ctx.fillRect(x - w / 2 + 6, y + 5.5, w - 12, 2);
+
+      // Bright white LED headlights
+      ctx.save();
+      ctx.shadowColor = '#ffffff';
+      ctx.shadowBlur = 10;
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(x - w / 2 + 6.5, y + 2.5, 2.4, 0, Math.PI * 2);
+      ctx.arc(x + w / 2 - 6.5, y + 2.5, 2.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    if (isTail) {
+      // Rear cab window
+      ctx.fillStyle = '#020617';
+      ctx.beginPath();
+      ctx.roundRect(x - w / 2 + 5, y + h - 10, w - 10, 5, 2);
+      ctx.fill();
+
+      // Red LED taillights
+      ctx.save();
+      ctx.shadowColor = '#ef4444';
+      ctx.shadowBlur = 8;
+      ctx.fillStyle = '#f87171';
+      ctx.beginPath();
+      ctx.arc(x - w / 2 + 6.5, y + h - 2.5, 2.2, 0, Math.PI * 2);
+      ctx.arc(x + w / 2 - 6.5, y + h - 2.5, 2.2, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     }
   };
 
   if (kind === 'bus') {
-    // 3D Transit Bus / Coach
     drawExtrudedCar(cx, 44, 34, 124, 9, '#1e1b4b', '#090d16', true);
-    // Roof HVAC pods
     ctx.fillStyle = accentHex;
     ctx.fillRect(cx - 10, 74, 20, 22);
     ctx.fillRect(cx - 10, 114, 20, 22);
   } else if (kind === 'trolley') {
-    // 3D Streetcar / Trolley with overhead pantograph diamond
     drawExtrudedCar(cx, 36, 26, 138, 7, '#064e3b', '#051b14', true);
     ctx.strokeStyle = '#f8fafc';
     ctx.lineWidth = 2;
@@ -603,15 +679,21 @@ function createVehicleIconImage(accentHex, kind = 'rail') {
     ctx.closePath();
     ctx.stroke();
   } else {
-    // 3-Car Articulated 3D Train Consist
-    drawExtrudedCar(cx, 24, 30, 52, 8, '#0f172a', '#020617', true);
-    drawExtrudedCar(cx, 82, 30, 50, 5, '#0f172a', '#020617', false);
-    drawExtrudedCar(cx, 138, 30, 50, 6, '#0f172a', '#020617', false);
+    // 3-Car Subwaze.io-style Articulated Train Consist
+    const carW = 28;
+    // Dark ribbed articulated bellows between cars
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(cx - 9, 75, 18, 7);
+    ctx.fillRect(cx - 9, 133, 18, 7);
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(cx - 8, 77, 16, 1.5);
+    ctx.fillRect(cx - 8, 80, 16, 1.5);
+    ctx.fillRect(cx - 8, 135, 16, 1.5);
+    ctx.fillRect(cx - 8, 138, 16, 1.5);
 
-    // Articulated couplers between cars
-    ctx.fillStyle = accentHex;
-    ctx.fillRect(cx - 8, 76, 16, 6);
-    ctx.fillRect(cx - 8, 132, 16, 6);
+    drawSubwazeCar(cx, 22, carW, 55, true, false);
+    drawSubwazeCar(cx, 81, carW, 53, false, false);
+    drawSubwazeCar(cx, 139, carW, 55, false, true);
   }
 
   return { width, height, data: ctx.getImageData(0, 0, width, height).data };
