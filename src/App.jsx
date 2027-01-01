@@ -613,7 +613,7 @@ function createSubwazeTrainLayer(getTrainsRef) {
         rail: trains.filter(t => t && (t.group === 'L1' || t.group === 'B1' || t.group === 'RAIL')).length,
         hasRenderer: Boolean(renderer),
       };
-      if (!renderer || !scene || !camera) return;
+      if (!renderer || !scene || !camera) { window.__philwayWebglDisabled = true; return; }
       const activeIds = new Set();
 
       for (const t of trains) {
@@ -649,7 +649,7 @@ function createSubwazeTrainLayer(getTrainsRef) {
       camera.projectionMatrix = m.multiply(l);
       renderer.resetState();
       renderer.render(scene, camera);
-      mapRef?.triggerRepaint();
+      if (consistMeshes.size > 0) mapRef?.triggerRepaint();
     },
   };
 }
