@@ -539,11 +539,11 @@ function buildConsist3DFeatures(coords, bearingDeg, color, group) {
   const specs = isRail
     ? [
         { offset: 22, len: 16, width: 6.4, base: 0.2, height: 3.2, color: '#0f172a', tier: 'chassis' },
-        { offset: 22, len: 15.2, width: 5.6, base: 3.2, height: 8.6, color, tier: 'body' },
+        { offset: 22, len: 15.2, width: 5.6, base: 2.2, height: 4.4, color, tier: 'body' },
         { offset: 0, len: 15, width: 6.4, base: 0.2, height: 3.2, color: '#0f172a', tier: 'chassis' },
-        { offset: 0, len: 14.2, width: 5.6, base: 3.2, height: 8.2, color, tier: 'body' },
+        { offset: 0, len: 14.2, width: 5.6, base: 2.2, height: 4.2, color, tier: 'body' },
         { offset: -22, len: 16, width: 6.4, base: 0.2, height: 3.2, color: '#0f172a', tier: 'chassis' },
-        { offset: -22, len: 15.2, width: 5.6, base: 3.2, height: 8.4, color, tier: 'body' },
+        { offset: -22, len: 15.2, width: 5.6, base: 2.2, height: 4.4, color, tier: 'body' },
       ]
     : isTrolley
       ? [
@@ -1463,13 +1463,8 @@ function PhilwayMap() {
           'fill-extrusion-color': ['get', 'color'],
           'fill-extrusion-height': ['get', 'height'],
           'fill-extrusion-base': ['get', 'base'],
-          'fill-extrusion-opacity': [
-            'case',
-            ['==', ['get', 'tier'], 'chassis'],
-            0.92,
-            0.72,
-          ],
-        },
+          'fill-extrusion-opacity': ['case', ['==', ['get', 'tier'], 'chassis'], 0.72, 0.24],
+        }
       }, labelLayerId);
       map.addSource('septa-vehicles', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
       map.addLayer({
@@ -1507,6 +1502,7 @@ function PhilwayMap() {
         paint: { 'text-color': '#ffffff', 'text-halo-color': '#050912', 'text-halo-width': 2 },
       });
 
+      if (map.getLayer('septa-trains-3d-extrusion')) map.moveLayer('septa-trains-3d-extrusion', 'septa-vehicles-icons');
       map.on('click', 'septa-vehicles-icons', (e) => {
         const feat = e.features?.[0];
         if (!feat) return;
