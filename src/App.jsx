@@ -1164,6 +1164,7 @@ function PhilwayMap() {
   const [arrivals, setArrivals] = useState({ inbound: [], outbound: [] });
   const [followId, setFollowId] = useState(null);
   const followRef = useRef(null);
+  const userGestureRef = useRef(false);
   const [filter, setFilter] = useState('ALL');
   const filterRef = useRef('ALL');
   const [routeFilter, setRouteFilter] = useState(null);
@@ -1465,7 +1466,17 @@ function PhilwayMap() {
     mapRef.current = map;
 
     map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'bottom-right');
-    map.on('dragstart', () => setFollowId(null));
+    const onDragStart = () => {
+      userGestureRef.current = true;
+      followRef.current = null;
+      setFollowId(null);
+    };
+    const onGestureStart = () => { userGestureRef.current = true; };
+    const onMoveEnd = () => { userGestureRef.current = false; };
+    map.on('dragstart', onDragStart);
+    map.on('wheel', onGestureStart);
+    map.on('touchstart', onGestureStart);
+    map.on('moveend', onMoveEnd);
 
     const fleet = VIRTUAL_FLEET.map((t) => ({ ...t, trail: [] }));
     const liveVehicles = new Map();
@@ -1587,12 +1598,14 @@ function PhilwayMap() {
         train3dSrc?.setData({ type: 'FeatureCollection', features: train3dFeatures });
         trailSrc.setData({ type: 'FeatureCollection', features: trailFeatures });
 
-        if (followedTarget && frameCount % 8 === 0) {
+        if (followedTarget && frameCount % 8 === 0 && !userGestureRef.current && !map.isMoving()) {
+          const curPitch = map.getPitch();
           map.easeTo({
             center: followedTarget.coords,
             bearing: followedTarget.bearing,
-            duration: 300,
-            easing: (t) => t,
+            pitch: Math.min(curPitch, 56),
+            duration: 280,
+            essential: true,
           });
         }
       }
