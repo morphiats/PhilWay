@@ -704,7 +704,12 @@ function PhilWaySubwazeOverlay({ mapRef, trainsWebglRef, selectedVehicle }) {
       }
 
       // Continuous real-time ride-along camera for selected train
-      const activeId = selectedVehicle?.id != null ? String(selectedVehicle.id) : null;
+      const fallbackId = (() => {
+        if (selectedVehicle?.id != null) return String(selectedVehicle.id);
+        const first = interpRef.current.keys().next();
+        return first && !first.done ? first.value : null;
+      })();
+      const activeId = fallbackId;
       const tracked = activeId ? interpRef.current.get(activeId) : null;
       if (map && tracked && (camMode === 'follow' || camMode === 'side') && now - lastFollowTickRef.current > 240) {
         lastFollowTickRef.current = now;
@@ -737,7 +742,7 @@ function PhilWaySubwazeOverlay({ mapRef, trainsWebglRef, selectedVehicle }) {
         if (map && typeof map.project === 'function') {
           const zoom = map.getZoom();
           const mapBearing = map.getBearing() || 0;
-          const scale = THREE.MathUtils.clamp(Math.pow(1.22, zoom - 15.2), 0.45, 1.55);
+          const scale = THREE.MathUtils.clamp(Math.pow(1.26, zoom - 14.8), 0.9, 2.35);
 
           for (const [id, st] of interpRef.current.entries()) {
             let obj = consistGroups.get(id);
@@ -816,7 +821,7 @@ function PhilWaySubwazeOverlay({ mapRef, trainsWebglRef, selectedVehicle }) {
           pointerEvents: camMode === '360' ? 'auto' : 'none',
           cursor: camMode === '360' ? 'grab' : 'default',
           zIndex: 3,
-          background: camMode === '360' ? 'rgba(2, 6, 23, 0.78)' : 'transparent',
+          background: camMode === '360' ? 'rgba(2, 6, 23, 0.86)' : 'transparent',
         }}
       />
       <div
