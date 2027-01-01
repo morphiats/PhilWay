@@ -496,9 +496,9 @@ function shortLineTag(line) {
 
 
 function PhilWaySubwazeOverlay({ mapRef, trainsWebglRef }) {
-  const canvasRef = React.useRef(null);
+  const canvasRef = useRef(null);
 
-  React.useEffect(() => {
+  useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
 
