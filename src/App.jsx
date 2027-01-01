@@ -495,6 +495,22 @@ function shortLineTag(line) {
 
 
 
+
+function hideLegacyRailDots(map) {
+  if (!map || typeof map.getStyle !== 'function') return;
+  const style = map.getStyle();
+  const layers = style?.layers || [];
+  for (const layer of layers) {
+    const id = String(layer.id || '');
+    const isLegacyRail =
+      /septa.*(glow|dot|pill|icon|label|arrow|chevron)|rail.*consists.*glow|vehicles.*(icons|labels|dots)/i.test(id);
+    if (!isLegacyRail) continue;
+    try {
+      map.setLayoutProperty(id, 'visibility', 'none');
+    } catch (_) {}
+  }
+}
+
 function PhilWaySubwazeOverlay({ mapRef, trainsWebglRef, selectedVehicle }) {
   const canvasRef = useRef(null);
   const interpRef = useRef(new Map());
@@ -547,10 +563,16 @@ function PhilWaySubwazeOverlay({ mapRef, trainsWebglRef, selectedVehicle }) {
     const onDragStart = () => markManualOverride();
     const onWheel = () => markManualOverride();
 
+    hideLegacyRailDots(map);
+    const onStyleSync = () => hideLegacyRailDots(map);
+    map.on('styledata', onStyleSync);
+    map.on('idle', onStyleSync);
     map.on('click', onMapClick);
     map.on('dragstart', onDragStart);
     map.on('wheel', onWheel);
     return () => {
+      map.off('styledata', onStyleSync);
+      map.off('idle', onStyleSync);
       map.off('click', onMapClick);
       map.off('dragstart', onDragStart);
       map.off('wheel', onWheel);
@@ -769,17 +791,18 @@ function PhilWaySubwazeOverlay({ mapRef, trainsWebglRef, selectedVehicle }) {
         tracked &&
         lock.mode !== 'free' &&
         now > lock.userOverrideUntil &&
-        now - lock.lastFollowMs > 260
+        now - lock.lastFollowMs > 140
       ) {
         lock.lastFollowMs = now;
         const desiredBearing =
           lock.mode === 'side' ? (tracked.bearing + 90) % 360 : tracked.bearing;
+        hideLegacyRailDots(map);
         map.easeTo({
           center: [tracked.lng, tracked.lat],
           zoom: Math.max(map.getZoom(), lock.mode === 'side' ? 17.3 : 17.0),
           pitch: lock.mode === 'side' ? 78 : 68,
           bearing: desiredBearing,
-          duration: 300,
+          duration: 180,
           essential: true,
         });
       }
