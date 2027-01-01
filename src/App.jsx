@@ -495,8 +495,45 @@ function shortLineTag(line) {
 
 
 
-function PhilWaySubwazeOverlay({ mapRef, trainsWebglRef }) {
+function PhilWaySubwazeOverlay({ mapRef, trainsWebglRef, selectedVehicle }) {
   const canvasRef = useRef(null);
+  const [camMode, setCamMode] = useState('follow'); // follow | side | 360 | top
+  const orbitRef = useRef({ yaw: 0.55, pitch: 0.34, dragging: false, lastX: 0, lastY: 0, zoom: 1.0 });
+
+  useEffect(() => {
+    const map = mapRef && 'current' in mapRef ? mapRef.current : mapRef;
+    if (!map || !selectedVehicle?.coords) return;
+
+    if (camMode === 'follow') {
+      map.easeTo({
+        center: selectedVehicle.coords,
+        zoom: Math.max(map.getZoom(), 16.7),
+        pitch: 72,
+        bearing: Number.isFinite(selectedVehicle.bearing) ? selectedVehicle.bearing : map.getBearing(),
+        duration: 450,
+        essential: true,
+      });
+    } else if (camMode === 'side') {
+      const sideBearing = ((Number(selectedVehicle.bearing) || 0) + 90) % 360;
+      map.easeTo({
+        center: selectedVehicle.coords,
+        zoom: Math.max(map.getZoom(), 17.1),
+        pitch: 78,
+        bearing: sideBearing,
+        duration: 450,
+        essential: true,
+      });
+    } else if (camMode === 'top') {
+      map.easeTo({
+        center: selectedVehicle.coords,
+        zoom: Math.max(map.getZoom(), 16.4),
+        pitch: 0,
+        bearing: Number.isFinite(selectedVehicle.bearing) ? selectedVehicle.bearing : 0,
+        duration: 450,
+        essential: true,
+      });
+    }
+  }, [camMode, selectedVehicle?.id, mapRef]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -512,81 +549,133 @@ function PhilWaySubwazeOverlay({ mapRef, trainsWebglRef }) {
     }
 
     const scene = new THREE.Scene();
-    const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 1000);
-    camera.position.z = 500;
+    const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 2000);
+    camera.position.set(0, 0, 600);
 
-    scene.add(new THREE.AmbientLight(0xffffff, 1.15));
-    const keyLight = new THREE.DirectionalLight(0xffffff, 1.35);
-    keyLight.position.set(180, 320, 260);
+    scene.add(new THREE.AmbientLight(0xffffff, 1.25));
+    const keyLight = new THREE.DirectionalLight(0xffffff, 1.5);
+    keyLight.position.set(220, 360, 320);
     scene.add(keyLight);
 
-    const consistGroups = new Map();
+    const rimLight = new THREE.DirectionalLight(0x7dd3fc, 0.75);
+    rimLight.position.set(-260, -180, 220);
+    scene.add(rimLight);
 
-    const liveryForGroup = (group, fallbackColor) => {
-      if (group === 'B1') return { body: 0xff8a00, stripe: 0xf8fafc, glow: 0xffb84d };
-      if (group === 'RAIL') return { body: 0x0f766e, stripe: 0x34d399, glow: 0x6ee7b7 };
-      return { body: 0x0284c7, stripe: 0xe2e8f0, glow: 0x7dd3fc }; // L1 default
+    const texCache = new Map();
+    const makeSeptaDecal = (group, accentCss) => {
+      const tag = group === 'RAIL' ? 'REGIONAL RAIL' : (group || 'L1');
+      const key = group + '|' + accentCss;
+      if (texCache.has(key)) return texCache.get(key);
+
+      const c = document.createElement('canvas');
+      c.width = 1024;
+      c.height = 256;
+      const ctx = c.getContext('2d');
+
+      ctx.fillStyle = '#091224';
+      ctx.fillRect(0, 0, c.width, c.height);
+
+      ctx.fillStyle = accentCss;
+      ctx.fillRect(0, 198, c.width, 22);
+
+      // Windows row
+      ctx.fillStyle = '#bae6fd';
+      for (let i = 0; i < 4; i++) {
+        ctx.fillRect(46 + i * 116, 44, 86, 52);
+      }
+
+      // SEPTA wordmark
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '900 94px system-ui, -apple-system, sans-serif';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('SEPTA', 540, 118);
+
+      // Service tag
+      ctx.fillStyle = accentCss;
+      ctx.font = '800 44px system-ui, -apple-system, sans-serif';
+      ctx.textAlign = 'right';
+      ctx.fillText(tag, c.width - 42, 126);
+
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = 4;
+      texCache.set(key, tex);
+      return tex;
     };
 
-    const makeConsist = (group, color) => {
-      const pal = liveryForGroup(group, color);
+    const liveryForGroup = (group) => {
+      if (group === 'B1') return { body: 0xff8a00, stripe: 0xfef08a, css: '#ffb84d' };
+      if (group === 'RAIL') return { body: 0x0f766e, stripe: 0x6ee7b7, css: '#34d399' };
+      return { body: 0x0284c7, stripe: 0xe0f2fe, css: '#7dd3fc' };
+    };
+
+    const makeConsist = (group) => {
+      const pal = liveryForGroup(group);
+      const decalTex = makeSeptaDecal(group, pal.css);
       const root = new THREE.Group();
       const carCount = group === 'RAIL' ? 4 : 3;
-      const carLen = 28;
-      const gap = 4.5;
+      const carLen = 46;
+      const gap = 7;
 
       for (let i = 0; i < carCount; i++) {
         const car = new THREE.Group();
         const xOff = (carCount - 1 - i) * (carLen + gap) - ((carCount - 1) * (carLen + gap)) / 2;
 
-        // Chassis
-        const chassis = new THREE.Mesh(
-          new THREE.BoxGeometry(carLen, 5, 9.5),
-          new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.6, metalness: 0.3 })
+        const underframe = new THREE.Mesh(
+          new THREE.BoxGeometry(carLen, 6, 15),
+          new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.65, metalness: 0.35 })
         );
-        chassis.position.set(xOff, 0, 0);
-        car.add(chassis);
+        underframe.position.set(xOff, 0, 0);
+        car.add(underframe);
 
-        // Route upper body
         const body = new THREE.Mesh(
-          new THREE.BoxGeometry(carLen - 1.2, 6.2, 8.8),
-          new THREE.MeshStandardMaterial({ color: pal.body, roughness: 0.28, metalness: 0.45 })
+          new THREE.BoxGeometry(carLen - 1.5, 11.5, 14.2),
+          new THREE.MeshStandardMaterial({ color: pal.body, roughness: 0.25, metalness: 0.45 })
         );
-        body.position.set(xOff, 4.8, 0);
+        body.position.set(xOff, 8.2, 0);
         car.add(body);
 
-        // Metallic/accent band
-        const band = new THREE.Mesh(
-          new THREE.BoxGeometry(carLen - 0.6, 2.0, 9.2),
+        const stripe = new THREE.Mesh(
+          new THREE.BoxGeometry(carLen - 0.5, 2.8, 14.8),
           new THREE.MeshStandardMaterial({ color: pal.stripe, roughness: 0.2, metalness: 0.7 })
         );
-        band.position.set(xOff, 2.6, 0);
-        car.add(band);
+        stripe.position.set(xOff, 3.8, 0);
+        car.add(stripe);
 
-        // Articulation bellows between cars
+        const sideMat = new THREE.MeshBasicMaterial({ map: decalTex, side: THREE.DoubleSide });
+        const sideGeo = new THREE.PlaneGeometry(carLen - 4, 10.2);
+
+        const leftDecal = new THREE.Mesh(sideGeo, sideMat);
+        leftDecal.position.set(xOff, 8.4, 7.35);
+        car.add(leftDecal);
+
+        const rightDecal = new THREE.Mesh(sideGeo, sideMat);
+        rightDecal.rotation.y = Math.PI;
+        rightDecal.position.set(xOff, 8.4, -7.35);
+        car.add(rightDecal);
+
         if (i < carCount - 1) {
           const gangway = new THREE.Mesh(
-            new THREE.BoxGeometry(gap + 1.2, 6.5, 6.8),
+            new THREE.BoxGeometry(gap + 2, 10, 11),
             new THREE.MeshBasicMaterial({ color: 0x1e293b })
           );
-          gangway.position.set(xOff + (carLen + gap) / 2, 3.6, 0);
+          gangway.position.set(xOff + (carLen + gap) / 2, 7.2, 0);
           car.add(gangway);
         }
 
-        // Nose headlight glow on lead car
         if (i === 0) {
           const beam = new THREE.Mesh(
-            new THREE.ConeGeometry(7.5, 26, 12, 1, true),
+            new THREE.ConeGeometry(12, 42, 16, 1, true),
             new THREE.MeshBasicMaterial({
               color: 0xffffff,
               transparent: true,
-              opacity: 0.42,
+              opacity: 0.48,
               side: THREE.DoubleSide,
               depthWrite: false,
             })
           );
           beam.rotation.z = -Math.PI / 2;
-          beam.position.set(xOff + carLen / 2 + 12, 4.2, 0);
+          beam.position.set(xOff + carLen / 2 + 20, 8.2, 0);
           car.add(beam);
         }
 
@@ -595,13 +684,17 @@ function PhilWaySubwazeOverlay({ mapRef, trainsWebglRef }) {
       return root;
     };
 
+    const consistGroups = new Map();
+    const heroGroup = makeConsist(selectedVehicle?.group || 'L1');
+    heroGroup.visible = false;
+    scene.add(heroGroup);
+
     let rafId = 0;
     const resize = () => {
-      const parent = canvas.parentElement;
-      if (!parent) return;
-      const w = parent.clientWidth;
-      const h = parent.clientHeight;
-      if (w === 0 || h === 0) return;
+      const rect = canvas.getBoundingClientRect();
+      const w = rect.width;
+      const h = rect.height;
+      if (!w || !h) return;
       renderer.setSize(w, h, false);
       camera.left = -w / 2;
       camera.right = w / 2;
@@ -612,39 +705,60 @@ function PhilWaySubwazeOverlay({ mapRef, trainsWebglRef }) {
 
     const draw = () => {
       resize();
+      const rect = canvas.getBoundingClientRect();
+      const w = rect.width;
+      const h = rect.height;
       const map = mapRef && 'current' in mapRef ? mapRef.current : mapRef;
       const trains = trainsWebglRef?.current || [];
       const activeIds = new Set();
 
-      if (map && typeof map.project === 'function') {
-        const zoom = map.getZoom();
-        const rect = canvas.getBoundingClientRect();
-        const w = rect.width;
-        const h = rect.height;
-        const scale = THREE.MathUtils.clamp(Math.pow(1.28, zoom - 14.2), 0.85, 3.2);
-
-        for (const t of trains) {
-          if (!t || !Array.isArray(t.coords) || t.coords.length !== 2) continue;
-          if (!['L1', 'B1', 'RAIL'].includes(t.group)) continue;
-
-          const id = String(t.id ?? t.coords.join(','));
-          activeIds.add(id);
-
-          let obj = consistGroups.get(id);
-          if (!obj) {
-            obj = makeConsist(t.group, t.color);
-            scene.add(obj);
-            consistGroups.set(id, obj);
-          }
-
-          const pt = map.project(t.coords);
+      if (camMode === '360' && selectedVehicle) {
+        for (const [, obj] of consistGroups.entries()) obj.visible = false;
+        const nextGroup = selectedVehicle.group || 'L1';
+        if (heroGroup.userData.group !== nextGroup) {
+          scene.remove(heroGroup);
+          const fresh = makeConsist(nextGroup);
+          fresh.userData.group = nextGroup;
+          heroGroup.clear();
+          fresh.children.forEach((c) => heroGroup.add(c));
+          heroGroup.userData.group = nextGroup;
+          scene.add(heroGroup);
+        }
+        heroGroup.visible = true;
+        heroGroup.position.set(0, -30, 120);
+        heroGroup.rotation.set(orbitRef.current.pitch, orbitRef.current.yaw, 0);
+        heroGroup.scale.setScalar(Math.min(w, h) / 420 * orbitRef.current.zoom);
+      } else {
+        heroGroup.visible = false;
+        if (map && typeof map.project === 'function') {
+          const zoom = map.getZoom();
           const pitchRad = ((map.getPitch() || 0) * Math.PI) / 180;
-          const bearingRad = (((Number(t.bearing) || 0) - (map.getBearing() || 0)) * Math.PI) / 180;
+          const mapBearing = map.getBearing() || 0;
+          const scale = THREE.MathUtils.clamp(Math.pow(1.3, zoom - 14.0), 0.9, 3.6);
 
-          obj.visible = zoom >= 12.8;
-          obj.position.set(pt.x - w / 2, h / 2 - pt.y, 12);
-          obj.rotation.set(pitchRad * 0.45, 0, -bearingRad);
-          obj.scale.setScalar(scale);
+          for (const t of trains) {
+            if (!t || !Array.isArray(t.coords) || t.coords.length !== 2) continue;
+            if (!['L1', 'B1', 'RAIL'].includes(t.group)) continue;
+
+            const id = String(t.id ?? t.coords.join(','));
+            activeIds.add(id);
+
+            let obj = consistGroups.get(id);
+            if (!obj) {
+              obj = makeConsist(t.group);
+              scene.add(obj);
+              consistGroups.set(id, obj);
+            }
+
+            const pt = map.project(t.coords);
+            const relBearing = (((Number(t.bearing) || 0) - mapBearing) * Math.PI) / 180;
+            const sideBoost = camMode === 'side' ? 1.35 : 1.0;
+
+            obj.visible = zoom >= 12.6;
+            obj.position.set(pt.x - w / 2, h / 2 - pt.y, 18);
+            obj.rotation.set(pitchRad * 0.52, 0, -relBearing);
+            obj.scale.setScalar(scale * sideBoost);
+          }
         }
       }
 
@@ -662,22 +776,93 @@ function PhilWaySubwazeOverlay({ mapRef, trainsWebglRef }) {
     rafId = requestAnimationFrame(draw);
     return () => {
       cancelAnimationFrame(rafId);
+      texCache.forEach((t) => t.dispose());
+      texCache.clear();
       renderer.dispose();
     };
-  }, [mapRef, trainsWebglRef]);
+  }, [mapRef, trainsWebglRef, camMode, selectedVehicle?.id, selectedVehicle?.group]);
+
+  const onPointerDown = (e) => {
+    if (camMode !== '360') return;
+    orbitRef.current.dragging = true;
+    orbitRef.current.lastX = e.clientX;
+    orbitRef.current.lastY = e.clientY;
+  };
+  const onPointerMove = (e) => {
+    if (camMode !== '360' || !orbitRef.current.dragging) return;
+    orbitRef.current.yaw += (e.clientX - orbitRef.current.lastX) * 0.012;
+    orbitRef.current.pitch = THREE.MathUtils.clamp(
+      orbitRef.current.pitch + (e.clientY - orbitRef.current.lastY) * 0.008,
+      -0.65,
+      1.15
+    );
+    orbitRef.current.lastX = e.clientX;
+    orbitRef.current.lastY = e.clientY;
+  };
+  const onPointerUp = () => {
+    orbitRef.current.dragging = false;
+  };
 
   return (
-    <canvas
-      ref={canvasRef}
-      style={{
-        position: 'absolute',
-        inset: 0,
-        width: '100%',
-        height: '100%',
-        pointerEvents: 'none',
-        zIndex: 4,
-      }}
-    />
+    <>
+      <canvas
+        ref={canvasRef}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerLeave={onPointerUp}
+        style={{
+          position: 'absolute',
+          inset: 0,
+          width: '100%',
+          height: '100%',
+          pointerEvents: camMode === '360' ? 'auto' : 'none',
+          cursor: camMode === '360' ? 'grab' : 'default',
+          zIndex: 3,
+          background: camMode === '360' ? 'rgba(2, 6, 23, 0.72)' : 'transparent',
+        }}
+      />
+      <div
+        style={{
+          position: 'absolute',
+          right: 14,
+          bottom: 74,
+          zIndex: 6,
+          display: 'flex',
+          gap: 6,
+          padding: 4,
+          borderRadius: 999,
+          background: 'rgba(9, 18, 36, 0.88)',
+          border: '1px solid rgba(148, 163, 184, 0.25)',
+          backdropFilter: 'blur(10px)',
+        }}
+      >
+        {[
+          ['follow', 'Follow'],
+          ['side', 'Side'],
+          ['360', '360°'],
+          ['top', 'Top'],
+        ].map(([mode, label]) => (
+          <button
+            key={mode}
+            type="button"
+            onClick={() => setCamMode(mode)}
+            style={{
+              padding: '5px 10px',
+              borderRadius: 999,
+              border: 'none',
+              fontSize: 11,
+              fontWeight: 700,
+              cursor: 'pointer',
+              background: camMode === mode ? '#38bdf8' : 'transparent',
+              color: camMode === mode ? '#04111d' : '#e2e8f0',
+            }}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+    </>
   );
 }
 
@@ -2227,7 +2412,7 @@ function PhilwayMap() {
     <div style={{ width: '100%', height: '100vh', position: 'relative', overflow: 'hidden', background: '#050912', color: '#f8fafc', fontFamily: 'system-ui, sans-serif' }}>
       <div style={{ position: 'relative', width: '100%', height: '100%' }}>
         <div ref={mapContainerRef} style={{ width: '100%', height: '100%' }} />
-        <PhilWaySubwazeOverlay mapRef={mapRef} trainsWebglRef={trainsWebglRef} />
+        <PhilWaySubwazeOverlay mapRef={mapRef} trainsWebglRef={trainsWebglRef} selectedVehicle={selectedVehicle} />
       </div>
 
       <div style={{ position: 'absolute', top: 12, left: 12, right: 12, paddingRight: 168, display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'flex-start', pointerEvents: 'none' }}>
