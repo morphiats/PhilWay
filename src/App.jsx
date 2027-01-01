@@ -572,8 +572,7 @@ function PhilWaySubwazeOverlay({ mapRef, trainsWebglRef, selectedVehicle }) {
       c.height = 256;
       const ctx = c.getContext('2d');
 
-      ctx.fillStyle = '#091224';
-      ctx.fillRect(0, 0, c.width, c.height);
+      ctx.clearRect(0, 0, c.width, c.height);
 
       ctx.fillStyle = accentCss;
       ctx.fillRect(0, 198, c.width, 22);
@@ -664,19 +663,19 @@ function PhilWaySubwazeOverlay({ mapRef, trainsWebglRef, selectedVehicle }) {
         }
 
         if (i === 0) {
-          const beam = new THREE.Mesh(
-            new THREE.ConeGeometry(12, 42, 16, 1, true),
+          const glow = new THREE.Mesh(
+            new THREE.CircleGeometry(6.5, 16),
             new THREE.MeshBasicMaterial({
               color: 0xffffff,
               transparent: true,
-              opacity: 0.48,
+              opacity: 0.55,
               side: THREE.DoubleSide,
               depthWrite: false,
             })
           );
-          beam.rotation.z = -Math.PI / 2;
-          beam.position.set(xOff + carLen / 2 + 20, 8.2, 0);
-          car.add(beam);
+          glow.rotation.y = Math.PI / 2;
+          glow.position.set(xOff + carLen / 2 + 0.6, 5.2, 0);
+          car.add(glow);
         }
 
         root.add(car);
@@ -734,7 +733,7 @@ function PhilWaySubwazeOverlay({ mapRef, trainsWebglRef, selectedVehicle }) {
           const zoom = map.getZoom();
           const pitchRad = ((map.getPitch() || 0) * Math.PI) / 180;
           const mapBearing = map.getBearing() || 0;
-          const scale = THREE.MathUtils.clamp(Math.pow(1.3, zoom - 14.0), 0.9, 3.6);
+          const scale = THREE.MathUtils.clamp(Math.pow(1.22, zoom - 15.2), 0.45, 1.55);
 
           for (const t of trains) {
             if (!t || !Array.isArray(t.coords) || t.coords.length !== 2) continue;
@@ -752,10 +751,10 @@ function PhilWaySubwazeOverlay({ mapRef, trainsWebglRef, selectedVehicle }) {
 
             const pt = map.project(t.coords);
             const relBearing = (((Number(t.bearing) || 0) - mapBearing) * Math.PI) / 180;
-            const sideBoost = camMode === 'side' ? 1.35 : 1.0;
+            const sideBoost = camMode === 'side' ? 1.15 : 1.0;
 
             obj.visible = zoom >= 12.6;
-            obj.position.set(pt.x - w / 2, h / 2 - pt.y, 18);
+            obj.position.set(pt.x - w / 2, h / 2 - pt.y, 6);
             obj.rotation.set(pitchRad * 0.52, 0, -relBearing);
             obj.scale.setScalar(scale * sideBoost);
           }
