@@ -515,7 +515,7 @@ function PhilWaySubwazeOverlay({ mapRef, trainsWebglRef, selectedVehicle }) {
   const canvasRef = useRef(null);
   const interpRef = useRef(new Map());
   const screenBoxesRef = useRef([]);
-  const [camMode, setCamMode] = useState('ride'); // ride | side | 360 | top
+  const [camMode, setCamMode] = useState('free'); // ride | side | 360 | top
   const orbitRef = useRef({ yaw: 0.65, pitch: 0.34, dragging: false, lastX: 0, lastY: 0, zoom: 1.05 });
   const lockRef = useRef({
     id: null,
@@ -537,6 +537,10 @@ function PhilWaySubwazeOverlay({ mapRef, trainsWebglRef, selectedVehicle }) {
       const hit = screenBoxesRef.current.find(
         (b) => pt.x >= b.minX && pt.x <= b.maxX && pt.y >= b.minY && pt.y <= b.maxY
       );
+      if (!hit) {
+        lockRef.current.id = null;
+        return;
+      }
       if (hit) {
         lockRef.current.id = hit.id;
         lockRef.current.userOverrideUntil = 0;
@@ -760,12 +764,13 @@ function PhilWaySubwazeOverlay({ mapRef, trainsWebglRef, selectedVehicle }) {
       }
 
       const lock = lockRef.current;
-      const trackedId = lock.id || (interpRef.current.keys().next().value ?? null);
+      const trackedId = lock.id;
       const tracked = trackedId ? interpRef.current.get(trackedId) : null;
 
       if (
         map &&
         tracked &&
+        camMode !== 'free' &&
         camMode !== '360' &&
         now > lock.userOverrideUntil &&
         now - lock.lastFollowMs > 180
@@ -919,6 +924,7 @@ function PhilWaySubwazeOverlay({ mapRef, trainsWebglRef, selectedVehicle }) {
         }}
       >
         {[
+          ['free', 'Free'],
           ['ride', 'Ride'],
           ['side', 'Side'],
           ['360', '360°'],
