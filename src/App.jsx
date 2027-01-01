@@ -498,6 +498,64 @@ function getDelayStyle(lateMinutes) {
   return { icon: 'consist-rail-ok', color: '#10b981', label: 'On time' };
 }
 
+function build3DTrainPolygon([lng, lat], bearingDeg, lengthMeters = 54, widthMeters = 6.2, offsetMeters = 0) {
+  const rad = (bearingDeg * Math.PI) / 180;
+  const latRad = (lat * Math.PI) / 180;
+  const metersPerDegLat = 111320;
+  const metersPerDegLng = 111320 * Math.max(0.25, Math.cos(latRad));
+
+  // Unit forward vector (along bearing) and right vector (perpendicular)
+  const fx = Math.sin(rad);
+  const fy = Math.cos(rad);
+  const rx = Math.cos(rad);
+  const ry = -Math.sin(rad);
+
+  const cx = lng + (fx * offsetMeters) / metersPerDegLng;
+  const cy = lat + (fy * offsetMeters) / metersPerDegLat;
+
+  const halfL = lengthMeters / 2;
+  const halfW = widthMeters / 2;
+
+  const corners = [
+    [-halfL, -halfW],
+    [halfL, -halfW],
+    [halfL, halfW],
+    [-halfL, halfW],
+  ].map(([along, across]) => [
+    cx + (fx * along + rx * across) / metersPerDegLng,
+    cy + (fy * along + ry * across) / metersPerDegLat,
+  ]);
+
+  corners.push(corners[0]);
+  return corners;
+}
+
+function buildConsist3DFeatures(coords, bearingDeg, color, group) {
+  const isRail = group === 'L1' || group === 'B1' || group === 'RAIL';
+  if (!isRail) return [];
+
+  // 3 articulated cars along the train's heading (lead, mid, tail)
+  const cars = [
+    { offset: 22, len: 16, height: 8.8, tint: '#f8fafc' },
+    { offset: 0, len: 15, height: 8.2, tint: '#e2e8f0' },
+    { offset: -22, len: 16, height: 8.6, tint: '#cbd5e1' },
+  ];
+
+  return cars.map((car, idx) => ({
+    type: 'Feature',
+    geometry: {
+      type: 'Polygon',
+      coordinates: [build3DTrainPolygon(coords, bearingDeg, car.len, 6.4, car.offset)],
+    },
+    properties: {
+      color,
+      height: car.height,
+      base: 0.4,
+      isLead: idx === 0 ? 1 : 0,
+    },
+  }));
+}
+
 function createVehicleIconImage(accentHex, kind = 'rail') {
   const width = 96;
   const height = 220;
@@ -1066,12 +1124,14 @@ function PhilwayMap() {
       const activeFilter = filterRef.current;
       const activeRoute = routeFilterRef.current;
       const vehicleSrc = map.getSource('septa-vehicles');
+      const train3dSrc = map.getSource('septa-trains-3d');
       const trailSrc = map.getSource('septa-trails');
       let followedTarget = null;
       const snapshot = [];
 
       if (vehicleSrc && trailSrc) {
         const vehicleFeatures = [];
+        const train3dFeatures = [];
         const trailFeatures = [];
 
         fleet.forEach((vt) => {
@@ -1164,6 +1224,7 @@ function PhilwayMap() {
 
         latestVehiclesRef.current = snapshot;
         vehicleSrc.setData({ type: 'FeatureCollection', features: vehicleFeatures });
+        train3dSrc?.setData({ type: 'FeatureCollection', features: train3dFeatures });
         trailSrc.setData({ type: 'FeatureCollection', features: trailFeatures });
 
         if (followedTarget && frameCount % 8 === 0) {
@@ -1217,6 +1278,7 @@ function PhilwayMap() {
             prev.meta = meta;
           }
         });
+          train3dFeatures.push(...buildConsist3DFeatures(sampled.coords, v.bearing, v.meta.color, 'BUS'));
 
         (json?.trains || []).forEach((t) => {
           const lat = parseFloat(t.lat);
@@ -1375,6 +1437,19 @@ function PhilwayMap() {
         paint: { 'text-color': '#e2e8f0', 'text-halo-color': '#050912', 'text-halo-width': 2 },
       });
 
+      map.addSource('septa-trains-3d', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+      map.addLayer({
+        id: 'septa-trains-3d-extrusion',
+        type: 'fill-extrusion',
+        source: 'septa-trains-3d',
+        minzoom: 12.2,
+        paint: {
+          'fill-extrusion-color': ['get', 'color'],
+          'fill-extrusion-height': ['get', 'height'],
+          'fill-extrusion-base': ['get', 'base'],
+          'fill-extrusion-opacity': 0.88,
+        },
+      }, labelLayerId);
       map.addSource('septa-vehicles', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
       map.addLayer({
         id: 'septa-vehicles-icons',
