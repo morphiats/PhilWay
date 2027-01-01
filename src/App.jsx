@@ -492,6 +492,156 @@ function shortLineTag(line) {
   return line.replace(/[^A-Za-z0-9]/g, '').slice(0, 3).toUpperCase() || 'RAIL';
 }
 
+
+function createSubwazeTrainLayer(getTrainsRef) {
+  let mapRef = null;
+  let scene = null;
+  let camera = null;
+  let renderer = null;
+  const consistMeshes = new Map();
+
+  const ORIGIN = [-75.1635, 39.9526];
+  const originMerc = maplibregl.MercatorCoordinate.fromLngLat(ORIGIN, 0);
+  const scale = originMerc.meterInMercatorCoordinateUnits();
+
+  function lngLatToWorld([lng, lat], altMeters = 0) {
+    const m = maplibregl.MercatorCoordinate.fromLngLat([lng, lat], altMeters);
+    return new THREE.Vector3(
+      (m.x - originMerc.x) / scale,
+      -(m.y - originMerc.y) / scale,
+      altMeters
+    );
+  }
+
+  function buildTrainGroup(colorHex = '#f97316') {
+    const group = new THREE.Group();
+    const accent = new THREE.Color(colorHex);
+
+    const chassisMat = new THREE.MeshStandardMaterial({ color: 0x090d16, metalness: 0.4, roughness: 0.7 });
+    const glowMat = new THREE.MeshBasicMaterial({ color: accent, transparent: true, opacity: 0.55 });
+    const bodyMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, metalness: 0.82, roughness: 0.2 });
+    const stripeMat = new THREE.MeshStandardMaterial({
+      color: accent,
+      emissive: accent,
+      emissiveIntensity: 0.45,
+      metalness: 0.35,
+      roughness: 0.3,
+    });
+    const glassMat = new THREE.MeshStandardMaterial({ color: 0x020617, metalness: 0.95, roughness: 0.08 });
+    const roofMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.65, roughness: 0.32 });
+
+    // Grounded under-consist neon rail strip
+    const underGlow = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.25, 56), glowMat);
+    underGlow.position.y = 0.25;
+    group.add(underGlow);
+
+    for (const zOff of [-18.5, 0, 18.5]) {
+      const car = new THREE.Group();
+      car.position.set(0, 0, zOff);
+
+      const skirt = new THREE.Mesh(new THREE.BoxGeometry(3.5, 0.9, 15.6), chassisMat);
+      skirt.position.y = 0.75;
+      car.add(skirt);
+
+      const hull = new THREE.Mesh(new THREE.BoxGeometry(3.35, 3.3, 15.2), bodyMat);
+      hull.position.y = 2.65;
+      car.add(hull);
+
+      const belt = new THREE.Mesh(new THREE.BoxGeometry(3.48, 0.85, 15.35), stripeMat);
+      belt.position.y = 2.85;
+      car.add(belt);
+
+      const windows = new THREE.Mesh(new THREE.BoxGeometry(3.52, 0.95, 12.2), glassMat);
+      windows.position.y = 3.75;
+      car.add(windows);
+
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.45, 14.0), roofMat);
+      roof.position.y = 4.45;
+      car.add(roof);
+
+      const capFront = new THREE.Mesh(new THREE.BoxGeometry(3.42, 2.8, 1.1), stripeMat);
+      capFront.position.set(0, 2.5, 7.6);
+      car.add(capFront);
+
+      const capBack = new THREE.Mesh(new THREE.BoxGeometry(3.42, 2.8, 1.1), stripeMat);
+      capBack.position.set(0, 2.5, -7.6);
+      car.add(capBack);
+
+      group.add(car);
+    }
+
+    return group;
+  }
+
+  return {
+    id: 'septa-trains-webgl',
+    type: 'custom',
+    renderingMode: '3d',
+
+    onAdd(map, gl) {
+      mapRef = map;
+      scene = new THREE.Scene();
+      camera = new THREE.Camera();
+
+      scene.add(new THREE.AmbientLight(0xe2e8f0, 1.45));
+      const keyLight = new THREE.DirectionalLight(0xffffff, 2.8);
+      keyLight.position.set(220, 320, 260);
+      scene.add(keyLight);
+      const cyanRim = new THREE.DirectionalLight(0x38bdf8, 1.25);
+      cyanRim.position.set(-240, -140, 180);
+      scene.add(cyanRim);
+
+      renderer = new THREE.WebGLRenderer({
+        canvas: map.getCanvas(),
+        context: gl,
+        antialias: true,
+      });
+      renderer.autoClear = false;
+    },
+
+    render(gl, matrix) {
+      const zoom = mapRef ? mapRef.getZoom() : 15;
+      const trains = getTrainsRef.current || [];
+      const activeIds = new Set();
+
+      for (const t of trains) {
+        if (!t || !Array.isArray(t.coords)) continue;
+        const isRail = t.group === 'L1' || t.group === 'B1' || t.group === 'RAIL';
+        if (!isRail || zoom < 13.2) continue;
+
+        activeIds.add(t.id);
+        let mesh = consistMeshes.get(t.id);
+        if (!mesh) {
+          mesh = buildTrainGroup(t.color || '#f97316');
+          scene.add(mesh);
+          consistMeshes.set(t.id, mesh);
+        }
+
+        mesh.position.copy(lngLatToWorld(t.coords, 0.4));
+        const yaw = -((Number(t.bearing) || 0) * Math.PI) / 180;
+        mesh.rotation.set(0, yaw, 0);
+      }
+
+      for (const [id, mesh] of consistMeshes.entries()) {
+        if (!activeIds.has(id)) {
+          scene.remove(mesh);
+          consistMeshes.delete(id);
+        }
+      }
+
+      const m = new THREE.Matrix4().fromArray(matrix);
+      const l = new THREE.Matrix4()
+        .makeTranslation(originMerc.x, originMerc.y, originMerc.z)
+        .scale(new THREE.Vector3(scale, -scale, scale));
+
+      camera.projectionMatrix = m.multiply(l);
+      renderer.resetState();
+      renderer.render(scene, camera);
+      mapRef?.triggerRepaint();
+    },
+  };
+}
+
 const SUBWAZE_CHASE_CAM = { zoom: 16.7, pitch: 72, duration: 450 };
 function applySubwazeChaseCamera(map, coords, bearing) {
   if (!map || !Array.isArray(coords)) return;
@@ -828,6 +978,7 @@ const VIRTUAL_FLEET = [
 function PhilwayMap() {
   const mapContainerRef = useRef(null);
   const mapRef = useRef(null);
+  const trainsWebglRef = useRef([]);
   const latestVehiclesRef = useRef([]);
   const [selected, setSelected] = useState(null);
   const [selectedStation, setSelectedStation] = useState(null);
@@ -1471,6 +1622,7 @@ function PhilwayMap() {
         type: 'fill-extrusion',
         source: 'septa-trains-3d',
         minzoom: 10.5,
+        maxzoom: 13.4,
         paint: {
           'fill-extrusion-color': ['get', 'color'],
           'fill-extrusion-height': ['get', 'height'],
@@ -1479,6 +1631,7 @@ function PhilwayMap() {
         }
       }, labelLayerId);
       map.addSource('septa-vehicles', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+      map.addLayer(createSubwazeTrainLayer(trainsWebglRef));
       map.addLayer({
         id: 'septa-vehicles-icons',
         type: 'symbol',
