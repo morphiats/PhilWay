@@ -502,9 +502,9 @@ function hideLegacyRailDots(map) {
   const layers = style?.layers || [];
   for (const layer of layers) {
     const id = String(layer.id || '');
-    const isLegacyRail =
-      /septa.*(glow|dot|pill|icon|label|arrow|chevron)|rail.*consists.*glow|vehicles.*(icons|labels|dots)/i.test(id);
-    if (!isLegacyRail) continue;
+    const isLegacy =
+      /septa.*(glow|dot|pill|icon|label|arrow|chevron|capsule|bar)|rail.*consists.*glow|vehicles.*(icons|labels|dots|pills)/i.test(id);
+    if (!isLegacy) continue;
     try {
       map.setLayoutProperty(id, 'visibility', 'none');
     } catch (_) {}
@@ -515,10 +515,10 @@ function PhilWaySubwazeOverlay({ mapRef, trainsWebglRef, selectedVehicle }) {
   const canvasRef = useRef(null);
   const interpRef = useRef(new Map());
   const screenBoxesRef = useRef([]);
+  const [camMode, setCamMode] = useState('ride'); // ride | side | 360 | top
+  const orbitRef = useRef({ yaw: 0.65, pitch: 0.34, dragging: false, lastX: 0, lastY: 0, zoom: 1.05 });
   const lockRef = useRef({
     id: null,
-    mode: 'free', // free | ride | side
-    orbitYawOffset: 0,
     lastFollowMs: 0,
     userOverrideUntil: 0,
   });
@@ -529,9 +529,6 @@ function PhilWaySubwazeOverlay({ mapRef, trainsWebglRef, selectedVehicle }) {
 
     const markManualOverride = () => {
       lockRef.current.userOverrideUntil = performance.now() + 3500;
-      if (lockRef.current.mode === 'ride') {
-        lockRef.current.mode = 'side';
-      }
     };
 
     const onMapClick = (e) => {
@@ -541,48 +538,39 @@ function PhilWaySubwazeOverlay({ mapRef, trainsWebglRef, selectedVehicle }) {
         (b) => pt.x >= b.minX && pt.x <= b.maxX && pt.y >= b.minY && pt.y <= b.maxY
       );
       if (hit) {
-        const sameTrain = lockRef.current.id === hit.id;
         lockRef.current.id = hit.id;
-        lockRef.current.mode = sameTrain && lockRef.current.mode === 'ride' ? 'side' : 'ride';
-        lockRef.current.orbitYawOffset = 0;
         lockRef.current.userOverrideUntil = 0;
         map.easeTo({
           center: [hit.lng, hit.lat],
           zoom: Math.max(map.getZoom(), 17.1),
-          pitch: lockRef.current.mode === 'ride' ? 68 : 78,
-          bearing: lockRef.current.mode === 'ride' ? hit.bearing : (hit.bearing + 90) % 360,
-          duration: 420,
+          pitch: camMode === 'top' ? 0 : camMode === 'side' ? 78 : 68,
+          bearing: camMode === 'side' ? (hit.bearing + 90) % 360 : hit.bearing,
+          duration: 320,
           essential: true,
         });
-      } else if (lockRef.current.mode !== 'free') {
-        lockRef.current.mode = 'free';
-        lockRef.current.id = null;
       }
     };
-
-    const onDragStart = () => markManualOverride();
-    const onWheel = () => markManualOverride();
 
     hideLegacyRailDots(map);
     const onStyleSync = () => hideLegacyRailDots(map);
     map.on('styledata', onStyleSync);
     map.on('idle', onStyleSync);
+    map.on('dragstart', markManualOverride);
+    map.on('wheel', markManualOverride);
     map.on('click', onMapClick);
-    map.on('dragstart', onDragStart);
-    map.on('wheel', onWheel);
+
     return () => {
       map.off('styledata', onStyleSync);
       map.off('idle', onStyleSync);
+      map.off('dragstart', markManualOverride);
+      map.off('wheel', markManualOverride);
       map.off('click', onMapClick);
-      map.off('dragstart', onDragStart);
-      map.off('wheel', onWheel);
     };
-  }, [mapRef]);
+  }, [mapRef, camMode]);
 
   useEffect(() => {
     if (selectedVehicle?.id != null) {
       lockRef.current.id = String(selectedVehicle.id);
-      lockRef.current.mode = 'ride';
       lockRef.current.userOverrideUntil = 0;
     }
   }, [selectedVehicle?.id]);
@@ -704,30 +692,17 @@ function PhilWaySubwazeOverlay({ mapRef, trainsWebglRef, selectedVehicle }) {
           car.add(gangway);
         }
 
-        if (i === 0) {
-          const glow = new THREE.Mesh(
-            new THREE.CircleGeometry(5.6, 16),
-            new THREE.MeshBasicMaterial({
-              color: 0xffffff,
-              transparent: true,
-              opacity: 0.65,
-              side: THREE.DoubleSide,
-              depthWrite: false,
-            })
-          );
-          glow.rotation.y = Math.PI / 2;
-          glow.position.set(xOff + carLen / 2 + 0.5, 5.2, 0);
-          car.add(glow);
-        }
-
         root.add(car);
       }
       return root;
     };
 
     const consistGroups = new Map();
-    let rafId = 0;
+    const heroGroup = makeConsist(selectedVehicle?.group || 'L1');
+    heroGroup.visible = false;
+    scene.add(heroGroup);
 
+    let rafId = 0;
     const resize = () => {
       const rect = canvas.getBoundingClientRect();
       const w = rect.width;
@@ -785,63 +760,85 @@ function PhilWaySubwazeOverlay({ mapRef, trainsWebglRef, selectedVehicle }) {
       }
 
       const lock = lockRef.current;
-      const tracked = lock.id ? interpRef.current.get(lock.id) : null;
+      const trackedId = lock.id || (interpRef.current.keys().next().value ?? null);
+      const tracked = trackedId ? interpRef.current.get(trackedId) : null;
+
       if (
         map &&
         tracked &&
-        lock.mode !== 'free' &&
+        camMode !== '360' &&
         now > lock.userOverrideUntil &&
-        now - lock.lastFollowMs > 140
+        now - lock.lastFollowMs > 180
       ) {
         lock.lastFollowMs = now;
-        const desiredBearing =
-          lock.mode === 'side' ? (tracked.bearing + 90) % 360 : tracked.bearing;
         hideLegacyRailDots(map);
+        const desiredBearing =
+          camMode === 'side'
+            ? (tracked.bearing + 90) % 360
+            : camMode === 'top'
+              ? tracked.bearing
+              : tracked.bearing;
         map.easeTo({
           center: [tracked.lng, tracked.lat],
-          zoom: Math.max(map.getZoom(), lock.mode === 'side' ? 17.3 : 17.0),
-          pitch: lock.mode === 'side' ? 78 : 68,
+          zoom: Math.max(map.getZoom(), camMode === 'top' ? 16.4 : 17.0),
+          pitch: camMode === 'top' ? 0 : camMode === 'side' ? 78 : 68,
           bearing: desiredBearing,
-          duration: 180,
+          duration: 220,
           essential: true,
         });
       }
 
       const nextBoxes = [];
-      if (map && typeof map.project === 'function') {
-        const zoom = map.getZoom();
-        const mapBearing = map.getBearing() || 0;
-        const scale = THREE.MathUtils.clamp(Math.pow(1.26, zoom - 14.8), 0.95, 2.45);
+      if (camMode === '360' && (tracked || selectedVehicle)) {
+        for (const [, obj] of consistGroups.entries()) obj.visible = false;
+        const nextGroup = tracked?.group || selectedVehicle?.group || 'L1';
+        if (heroGroup.userData.group !== nextGroup) {
+          const fresh = makeConsist(nextGroup);
+          heroGroup.clear();
+          fresh.children.forEach((c) => heroGroup.add(c));
+          heroGroup.userData.group = nextGroup;
+        }
+        heroGroup.visible = true;
+        heroGroup.position.set(0, -24, 120);
+        heroGroup.rotation.set(orbitRef.current.pitch, orbitRef.current.yaw, 0);
+        heroGroup.scale.setScalar((Math.min(w, h) / 420) * orbitRef.current.zoom);
+      } else {
+        heroGroup.visible = false;
+        if (map && typeof map.project === 'function') {
+          const zoom = map.getZoom();
+          const mapBearing = map.getBearing() || 0;
+          const scale = THREE.MathUtils.clamp(Math.pow(1.26, zoom - 14.8), 0.95, 2.45);
 
-        for (const [id, st] of interpRef.current.entries()) {
-          let obj = consistGroups.get(id);
-          if (!obj) {
-            obj = makeConsist(st.group);
-            scene.add(obj);
-            consistGroups.set(id, obj);
+          for (const [id, st] of interpRef.current.entries()) {
+            let obj = consistGroups.get(id);
+            if (!obj) {
+              obj = makeConsist(st.group);
+              scene.add(obj);
+              consistGroups.set(id, obj);
+            }
+
+            const pt = map.project([st.lng, st.lat]);
+            const screenYawRad = ((st.bearing - mapBearing - 90) * Math.PI) / 180;
+            const isLocked = trackedId === id;
+
+            obj.visible = zoom >= 12.6;
+            obj.position.set(pt.x - w / 2, h / 2 - pt.y, 0);
+            obj.rotation.set(0, 0, -screenYawRad);
+            obj.scale.setScalar(scale * (isLocked ? 1.15 : 1.0));
+
+            const halfW = 78 * scale;
+            const halfH = 36 * scale;
+            nextBoxes.push({
+              id,
+              lng: st.lng,
+              lat: st.lat,
+              bearing: st.bearing,
+              minX: pt.x - halfW,
+              maxX: pt.x + halfW,
+              minY: pt.y - halfH,
+              maxY: pt.y + halfH,
+            });
           }
-
-          const pt = map.project([st.lng, st.lat]);
-          const screenYawRad = ((st.bearing - mapBearing - 90) * Math.PI) / 180;
-          const isLocked = lock.id === id && lock.mode !== 'free';
-
-          obj.visible = zoom >= 12.6;
-          obj.position.set(pt.x - w / 2, h / 2 - pt.y, isLocked ? 14 : 6);
-          obj.rotation.set(0, 0, -screenYawRad);
-          obj.scale.setScalar(scale * (isLocked ? 1.2 : 1.0));
-
-          const halfW = 78 * scale;
-          const halfH = 36 * scale;
-          nextBoxes.push({
-            id,
-            lng: st.lng,
-            lat: st.lat,
-            bearing: st.bearing,
-            minX: pt.x - halfW,
-            maxX: pt.x + halfW,
-            minY: pt.y - halfH,
-            maxY: pt.y + halfH,
-          });
         }
       }
       screenBoxesRef.current = nextBoxes;
@@ -864,21 +861,92 @@ function PhilWaySubwazeOverlay({ mapRef, trainsWebglRef, selectedVehicle }) {
       texCache.clear();
       renderer.dispose();
     };
-  }, [mapRef, trainsWebglRef, selectedVehicle?.id]);
+  }, [mapRef, trainsWebglRef, camMode, selectedVehicle?.id, selectedVehicle?.group]);
+
+  const onPointerDown = (e) => {
+    if (camMode !== '360') return;
+    orbitRef.current.dragging = true;
+    orbitRef.current.lastX = e.clientX;
+    orbitRef.current.lastY = e.clientY;
+  };
+  const onPointerMove = (e) => {
+    if (camMode !== '360' || !orbitRef.current.dragging) return;
+    orbitRef.current.yaw += (e.clientX - orbitRef.current.lastX) * 0.012;
+    orbitRef.current.pitch = THREE.MathUtils.clamp(
+      orbitRef.current.pitch + (e.clientY - orbitRef.current.lastY) * 0.008,
+      -0.65,
+      1.15
+    );
+    orbitRef.current.lastX = e.clientX;
+    orbitRef.current.lastY = e.clientY;
+  };
+  const onPointerUp = () => {
+    orbitRef.current.dragging = false;
+  };
 
   return (
-    <canvas
-      ref={canvasRef}
-      style={{
-        position: 'absolute',
-        inset: 0,
-        width: '100%',
-        height: '100%',
-        pointerEvents: 'none',
-        zIndex: 3,
-        background: 'transparent',
-      }}
-    />
+    <>
+      <canvas
+        ref={canvasRef}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerLeave={onPointerUp}
+        style={{
+          position: 'absolute',
+          inset: 0,
+          width: '100%',
+          height: '100%',
+          pointerEvents: camMode === '360' ? 'auto' : 'none',
+          cursor: camMode === '360' ? 'grab' : 'default',
+          zIndex: 3,
+          background: camMode === '360' ? 'rgba(2, 6, 23, 0.88)' : 'transparent',
+        }}
+      />
+      <div
+        style={{
+          position: 'absolute',
+          right: 14,
+          bottom: 74,
+          zIndex: 6,
+          display: 'flex',
+          gap: 6,
+          padding: 4,
+          borderRadius: 999,
+          background: 'rgba(9, 18, 36, 0.9)',
+          border: '1px solid rgba(148, 163, 184, 0.25)',
+          backdropFilter: 'blur(10px)',
+        }}
+      >
+        {[
+          ['ride', 'Ride'],
+          ['side', 'Side'],
+          ['360', '360°'],
+          ['top', 'Top'],
+        ].map(([mode, label]) => (
+          <button
+            key={mode}
+            type="button"
+            onClick={() => {
+              lockRef.current.userOverrideUntil = 0;
+              setCamMode(mode);
+            }}
+            style={{
+              padding: '5px 10px',
+              borderRadius: 999,
+              border: 'none',
+              fontSize: 11,
+              fontWeight: 700,
+              cursor: 'pointer',
+              background: camMode === mode ? '#38bdf8' : 'transparent',
+              color: camMode === mode ? '#04111d' : '#e2e8f0',
+            }}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+    </>
   );
 }
 
