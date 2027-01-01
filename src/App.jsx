@@ -591,17 +591,29 @@ function createSubwazeTrainLayer(getTrainsRef) {
       cyanRim.position.set(-240, -140, 180);
       scene.add(cyanRim);
 
-      renderer = new THREE.WebGLRenderer({
-        canvas: map.getCanvas(),
-        context: gl,
-        antialias: true,
-      });
-      renderer.autoClear = false;
+      try {
+        renderer = new THREE.WebGLRenderer({
+          canvas: map.getCanvas(),
+          context: gl,
+          antialias: true,
+        });
+        renderer.autoClear = false;
+      } catch (err) {
+        console.warn('[PhilWay] Three.js WebGL context attach failed:', err);
+        renderer = null;
+      }
     },
 
     render(gl, matrix) {
       const zoom = mapRef ? mapRef.getZoom() : 15;
       const trains = getTrainsRef.current || [];
+      window.__philwayTrainDebug = {
+        zoom,
+        total: trains.length,
+        rail: trains.filter(t => t && (t.group === 'L1' || t.group === 'B1' || t.group === 'RAIL')).length,
+        hasRenderer: Boolean(renderer),
+      };
+      if (!renderer || !scene || !camera) return;
       const activeIds = new Set();
 
       for (const t of trains) {
@@ -1402,6 +1414,13 @@ function PhilwayMap() {
         });
 
         latestVehiclesRef.current = snapshot;
+        trainsWebglRef.current = snapshot.map((v) => ({
+          id: v.id ?? v.vehicleId ?? v.label,
+          coords: v.coords ?? v.coordinates ?? (Array.isArray(v.lngLat) ? v.lngLat : [v.lng, v.lat]),
+          bearing: v.bearing ?? v.heading ?? 0,
+          color: v.color ?? v.routeColor ?? '#f97316',
+          group: v.group ?? v.mode ?? v.routeGroup ?? '',
+        }));
         vehicleSrc.setData({ type: 'FeatureCollection', features: vehicleFeatures });
         train3dSrc?.setData({ type: 'FeatureCollection', features: train3dFeatures });
         trailSrc.setData({ type: 'FeatureCollection', features: trailFeatures });
