@@ -532,26 +532,42 @@ function build3DTrainPolygon([lng, lat], bearingDeg, lengthMeters = 54, widthMet
 
 function buildConsist3DFeatures(coords, bearingDeg, color, group) {
   const isRail = group === 'L1' || group === 'B1' || group === 'RAIL';
-  if (!isRail) return [];
+  const isTrolley = group === 'TROLLEY';
+  const isBus = group === 'BUS';
+  if (!isRail && !isTrolley && !isBus) return [];
 
-  // 3 articulated cars along the train's heading (lead, mid, tail)
-  const cars = [
-    { offset: 22, len: 16, height: 8.8, tint: '#f8fafc' },
-    { offset: 0, len: 15, height: 8.2, tint: '#e2e8f0' },
-    { offset: -22, len: 16, height: 8.6, tint: '#cbd5e1' },
-  ];
+  const specs = isRail
+    ? [
+        { offset: 22, len: 16, width: 6.4, base: 0.2, height: 3.2, color: '#0f172a', tier: 'chassis' },
+        { offset: 22, len: 15.2, width: 5.6, base: 3.2, height: 8.6, color, tier: 'body' },
+        { offset: 0, len: 15, width: 6.4, base: 0.2, height: 3.2, color: '#0f172a', tier: 'chassis' },
+        { offset: 0, len: 14.2, width: 5.6, base: 3.2, height: 8.2, color, tier: 'body' },
+        { offset: -22, len: 16, width: 6.4, base: 0.2, height: 3.2, color: '#0f172a', tier: 'chassis' },
+        { offset: -22, len: 15.2, width: 5.6, base: 3.2, height: 8.4, color, tier: 'body' },
+      ]
+    : isTrolley
+      ? [
+          { offset: 8, len: 11, width: 5.0, base: 0.2, height: 2.6, color: '#052e16', tier: 'chassis' },
+          { offset: 8, len: 10.4, width: 4.4, base: 2.6, height: 6.8, color, tier: 'body' },
+          { offset: -8, len: 10.5, width: 5.0, base: 0.2, height: 2.6, color: '#052e16', tier: 'chassis' },
+          { offset: -8, len: 9.9, width: 4.4, base: 2.6, height: 6.6, color, tier: 'body' },
+        ]
+      : [
+          { offset: 0, len: 14.5, width: 5.2, base: 0.2, height: 2.6, color: '#1e1b4b', tier: 'chassis' },
+          { offset: 0, len: 13.8, width: 4.6, base: 2.6, height: 7.0, color, tier: 'body' },
+        ];
 
-  return cars.map((car, idx) => ({
+  return specs.map((part) => ({
     type: 'Feature',
     geometry: {
       type: 'Polygon',
-      coordinates: [build3DTrainPolygon(coords, bearingDeg, car.len, 6.4, car.offset)],
+      coordinates: [build3DTrainPolygon(coords, bearingDeg, part.len, part.width, part.offset)],
     },
     properties: {
-      color,
-      height: car.height,
-      base: 0.4,
-      isLead: idx === 0 ? 1 : 0,
+      color: part.color,
+      height: part.height,
+      base: part.base,
+      tier: part.tier,
     },
   }));
 }
@@ -721,12 +737,12 @@ function createVehicleIconImage(accentHex, kind = 'rail') {
   };
 
   if (kind === 'bus') {
-    drawExtrudedCar(cx, 44, 34, 124, 9, '#1e1b4b', '#090d16', true);
+    drawExtrudedCar(cx, 54, 26, 104, 12, '#0f172a', accentHex, true);
     ctx.fillStyle = accentHex;
     ctx.fillRect(cx - 10, 74, 20, 22);
     ctx.fillRect(cx - 10, 114, 20, 22);
   } else if (kind === 'trolley') {
-    drawExtrudedCar(cx, 36, 26, 138, 7, '#064e3b', '#051b14', true);
+    drawExtrudedCar(cx, 46, 24, 118, 10, '#052e16', accentHex, true);
     ctx.strokeStyle = '#f8fafc';
     ctx.lineWidth = 2;
     ctx.beginPath();
@@ -1447,7 +1463,12 @@ function PhilwayMap() {
           'fill-extrusion-color': ['get', 'color'],
           'fill-extrusion-height': ['get', 'height'],
           'fill-extrusion-base': ['get', 'base'],
-          'fill-extrusion-opacity': 0.88,
+          'fill-extrusion-opacity': [
+            'case',
+            ['==', ['get', 'tier'], 'chassis'],
+            0.92,
+            0.72,
+          ],
         },
       }, labelLayerId);
       map.addSource('septa-vehicles', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
@@ -1457,11 +1478,24 @@ function PhilwayMap() {
         source: 'septa-vehicles',
         layout: {
           'icon-image': ['get', 'icon'],
-          'icon-size': ['interpolate', ['linear'], ['zoom'], 10, 0.62, 13, 1.02, 15, 1.48],
+          'icon-size': [
+            'interpolate', ['linear'], ['zoom'],
+            10, 0.55,
+            13, 0.88,
+            15, 1.15,
+          ],
           'icon-rotate': ['get', 'bearing'],
           'icon-rotation-alignment': 'map',
           'icon-allow-overlap': true,
           'icon-ignore-placement': true,
+        },
+        paint: {
+          'icon-opacity': [
+            'case',
+            ['in', ['get', 'group'], ['literal', ['L1', 'B1', 'RAIL']]],
+            ['interpolate', ['linear'], ['zoom'], 13.8, 0.95, 14.6, 0.12],
+            0.88,
+          ],
         },
       });
       map.addLayer({
