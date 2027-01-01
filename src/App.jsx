@@ -1652,7 +1652,7 @@ function PhilwayMap() {
         type: 'fill-extrusion',
         source: 'septa-trains-3d',
         minzoom: 10.5,
-        maxzoom: 13.4,
+        maxzoom: 22,
         paint: {
           'fill-extrusion-color': ['get', 'color'],
           'fill-extrusion-height': ['get', 'height'],
@@ -1661,7 +1661,7 @@ function PhilwayMap() {
         }
       }, labelLayerId);
       map.addSource('septa-vehicles', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
-      map.addLayer(createSubwazeTrainLayer(trainsWebglRef));
+      // Bypassed shared-GL Three.js layer; see septa-rail-consists-glow fallback
       map.addLayer({
         id: 'septa-vehicles-icons',
         type: 'symbol',
@@ -1686,6 +1686,19 @@ function PhilwayMap() {
             14, 0.95,
             16, 0.75,
           ],
+        },
+      });
+      map.addLayer({
+        id: 'septa-rail-consists-glow',
+        type: 'circle',
+        source: 'septa-vehicles',
+        filter: ['in', ['get', 'group'], ['literal', ['L1', 'B1', 'RAIL']]],
+        paint: {
+          'circle-radius': ['interpolate', ['linear'], ['zoom'], 12, 6, 16, 16],
+          'circle-color': ['coalesce', ['get', 'color'], '#00c8ff'],
+          'circle-opacity': 0.85,
+          'circle-stroke-width': 3,
+          'circle-stroke-color': '#ffffff',
         },
       });
       map.addLayer({
