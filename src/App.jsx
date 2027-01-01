@@ -496,639 +496,327 @@ function shortLineTag(line) {
 
 
 
-function hideLegacyRailDots(map) {
-  if (!map || typeof map.getStyle !== 'function') return;
-  const style = map.getStyle();
-  const layers = style?.layers || [];
-  for (const layer of layers) {
-    const id = String(layer.id || '');
-    const isLegacy =
-      /septa.*(glow|dot|pill|icon|label|arrow|chevron|capsule|bar)|rail.*consists.*glow|vehicles.*(icons|labels|dots|pills)/i.test(id);
-    if (!isLegacy) continue;
-    try {
-      map.setLayoutProperty(id, 'visibility', 'none');
-    } catch (_) {}
-  }
-}
+function createSubwazeTrainLayer(getTrainsRef, opts = {}) {
+  const layerId = opts.id || 'philway-septa-3d-layer';
+  const onSelectVehicle = opts.onSelectVehicle || null;
+  const onCameraModeChange = opts.onCameraModeChange || null;
 
-function PhilWaySubwazeOverlay({ mapRef, trainsWebglRef, selectedVehicle }) {
-  const canvasRef = useRef(null);
-  const interpRef = useRef(new Map());
-  const screenBoxesRef = useRef([]);
-  const [camMode, setCamMode] = useState('free'); // ride | side | 360 | top
-  const orbitRef = useRef({ yaw: 0.65, pitch: 0.34, dragging: false, lastX: 0, lastY: 0, zoom: 1.05 });
-  const lockRef = useRef({
-    id: null,
-    lastFollowMs: 0,
+  let mapRef = null;
+  let renderer = null;
+  let scene = null;
+  let camera = null;
+  let raycaster = null;
+  const consistMap = new Map();
+  const interpMap = new Map();
+  const texCache = new Map();
+  const lockState = {
+    selectedId: null,
+    mode: 'free', // 'free' | 'ride' | 'side'
     userOverrideUntil: 0,
-  });
+    lastEaseMs: 0,
+  };
 
-  useEffect(() => {
-    const map = mapRef && 'current' in mapRef ? mapRef.current : mapRef;
-    if (!map) return;
+  const liveryForGroup = (group) => {
+    if (group === 'B1') return { body: 0xff8a00, stripe: 0xfef08a, css: '#ffb84d', tag: 'B1' };
+    if (group === 'RAIL') return { body: 0x0f766e, stripe: 0x6ee7b7, css: '#34d399', tag: 'REGIONAL RAIL' };
+    return { body: 0x0284c7, stripe: 0xe0f2fe, css: '#7dd3fc', tag: 'L1' };
+  };
 
-    const markManualOverride = () => {
-      lockRef.current.userOverrideUntil = performance.now() + 3500;
-    };
+  const makeDecalTexture = (group, pal) => {
+    const key = group + '|' + pal.tag;
+    if (texCache.has(key)) return texCache.get(key);
+    const c = document.createElement('canvas');
+    c.width = 1024;
+    c.height = 256;
+    const ctx = c.getContext('2d');
+    ctx.clearRect(0, 0, c.width, c.height);
 
-    const onMapClick = (e) => {
-      const pt = e.point;
-      if (!pt) return;
-      const hit = screenBoxesRef.current.find(
-        (b) => pt.x >= b.minX && pt.x <= b.maxX && pt.y >= b.minY && pt.y <= b.maxY
-      );
-      if (!hit) {
-        lockRef.current.id = null;
-        return;
-      }
-      if (hit) {
-        lockRef.current.id = hit.id;
-        lockRef.current.userOverrideUntil = 0;
-        map.easeTo({
-          center: [hit.lng, hit.lat],
-          zoom: Math.max(map.getZoom(), 17.1),
-          pitch: camMode === 'top' ? 0 : camMode === 'side' ? 78 : 68,
-          bearing: camMode === 'side' ? (hit.bearing + 90) % 360 : hit.bearing,
-          duration: 320,
-          essential: true,
-        });
-      }
-    };
+    ctx.fillStyle = 'rgba(9, 18, 36, 0.95)';
+    ctx.beginPath();
+    ctx.roundRect(10, 20, c.width - 20, c.height - 40, 22);
+    ctx.fill();
 
-    hideLegacyRailDots(map);
-    const onStyleSync = () => hideLegacyRailDots(map);
-    map.on('styledata', onStyleSync);
-    map.on('idle', onStyleSync);
-    map.on('dragstart', markManualOverride);
-    map.on('wheel', markManualOverride);
-    map.on('click', onMapClick);
+    ctx.fillStyle = pal.css;
+    ctx.fillRect(22, 188, c.width - 44, 16);
 
-    return () => {
-      map.off('styledata', onStyleSync);
-      map.off('idle', onStyleSync);
-      map.off('dragstart', markManualOverride);
-      map.off('wheel', markManualOverride);
-      map.off('click', onMapClick);
-    };
-  }, [mapRef, camMode]);
-
-  useEffect(() => {
-    if (selectedVehicle?.id != null) {
-      lockRef.current.id = String(selectedVehicle.id);
-      lockRef.current.userOverrideUntil = 0;
+    ctx.fillStyle = '#bae6fd';
+    for (let i = 0; i < 4; i++) {
+      ctx.fillRect(46 + i * 114, 52, 84, 50);
     }
-  }, [selectedVehicle?.id]);
 
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '900 88px system-ui, -apple-system, sans-serif';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('SEPTA', 540, 114);
 
-    let renderer;
-    try {
-      renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    } catch (e) {
-      console.warn('[PhilWay] Overlay Three.js init failed:', e);
+    ctx.fillStyle = pal.css;
+    ctx.font = '800 38px system-ui, -apple-system, sans-serif';
+    ctx.textAlign = 'right';
+    ctx.fillText(pal.tag, c.width - 42, 118);
+
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+    texCache.set(key, tex);
+    return tex;
+  };
+
+  const buildConsistMesh = (group, id) => {
+    const pal = liveryForGroup(group);
+    const decal = makeDecalTexture(group, pal);
+    const root = new THREE.Group();
+    root.userData.vehicleId = id;
+    root.userData.group = group;
+
+    const cars = group === 'RAIL' ? 4 : 3;
+    const carLen = 14;
+    const gap = 2.2;
+    const span = cars * carLen + (cars - 1) * gap;
+
+    for (let i = 0; i < cars; i++) {
+      const x = -span / 2 + carLen / 2 + i * (carLen + gap);
+
+      const body = new THREE.Mesh(
+        new THREE.BoxGeometry(carLen - 0.6, 3.3, 4.4),
+        new THREE.MeshStandardMaterial({ color: pal.body, roughness: 0.3, metalness: 0.45 })
+      );
+      body.position.set(x, 2.2, 0);
+      body.userData.vehicleId = id;
+      root.add(body);
+
+      const stripe = new THREE.Mesh(
+        new THREE.BoxGeometry(carLen - 0.2, 0.75, 4.55),
+        new THREE.MeshStandardMaterial({ color: pal.stripe, roughness: 0.25, metalness: 0.6 })
+      );
+      stripe.position.set(x, 0.95, 0);
+      stripe.userData.vehicleId = id;
+      root.add(stripe);
+
+      const sideMat = new THREE.MeshBasicMaterial({ map: decal, transparent: true, side: THREE.DoubleSide });
+      const sideGeo = new THREE.PlaneGeometry(carLen - 1.1, 2.8);
+
+      const left = new THREE.Mesh(sideGeo, sideMat);
+      left.position.set(x, 2.25, 2.32);
+      left.userData.vehicleId = id;
+      root.add(left);
+
+      const right = new THREE.Mesh(sideGeo, sideMat);
+      right.rotation.y = Math.PI;
+      right.position.set(x, 2.25, -2.32);
+      right.userData.vehicleId = id;
+      root.add(right);
+
+      if (i === cars - 1) {
+        const glow = new THREE.Mesh(
+          new THREE.CircleGeometry(1.75, 20),
+          new THREE.MeshBasicMaterial({
+            color: 0xe0f2fe,
+            transparent: true,
+            opacity: 0.55,
+            side: THREE.DoubleSide,
+            depthWrite: false,
+          })
+        );
+        glow.rotation.y = Math.PI / 2;
+        glow.position.set(x + carLen / 2 + 0.15, 2.0, 0);
+        root.add(glow);
+      }
+    }
+    return root;
+  };
+
+  const setMode = (nextMode) => {
+    lockState.mode = nextMode;
+    if (typeof onCameraModeChange === 'function') onCameraModeChange(nextMode);
+  };
+
+  const handleMapClick = (e) => {
+    if (!mapRef || !camera || !scene) return;
+    const rect = mapRef.getCanvas().getBoundingClientRect();
+    const ndc = new THREE.Vector2(
+      ((e.point.x) / rect.width) * 2 - 1,
+      -((e.point.y) / rect.height) * 2 + 1
+    );
+    raycaster = raycaster || new THREE.Raycaster();
+    raycaster.setFromCamera(ndc, camera);
+
+    const targets = Array.from(consistMap.values());
+    const hits = raycaster.intersectObjects(targets, true);
+    const hitId = hits.length ? hits[0].object?.userData?.vehicleId : null;
+
+    if (!hitId) {
+      lockState.selectedId = null;
+      setMode('free');
+      if (typeof onSelectVehicle === 'function') onSelectVehicle(null);
       return;
     }
 
-    const scene = new THREE.Scene();
-    const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 2000);
-    camera.position.set(0, 0, 600);
-
-    scene.add(new THREE.AmbientLight(0xffffff, 1.35));
-    const keyLight = new THREE.DirectionalLight(0xffffff, 1.5);
-    keyLight.position.set(220, 360, 320);
-    scene.add(keyLight);
-
-    const texCache = new Map();
-    const makeSeptaDecal = (group, accentCss) => {
-      const tag = group === 'RAIL' ? 'REGIONAL RAIL' : (group || 'L1');
-      const key = group + '|' + accentCss;
-      if (texCache.has(key)) return texCache.get(key);
-
-      const c = document.createElement('canvas');
-      c.width = 1024;
-      c.height = 256;
-      const ctx = c.getContext('2d');
-      ctx.clearRect(0, 0, c.width, c.height);
-
-      ctx.fillStyle = 'rgba(9, 18, 36, 0.94)';
-      ctx.beginPath();
-      ctx.roundRect(12, 24, c.width - 24, c.height - 48, 24);
-      ctx.fill();
-
-      ctx.fillStyle = accentCss;
-      ctx.fillRect(24, 186, c.width - 48, 16);
-
-      ctx.fillStyle = '#bae6fd';
-      for (let i = 0; i < 4; i++) {
-        ctx.fillRect(48 + i * 112, 54, 82, 48);
-      }
-
-      ctx.fillStyle = '#ffffff';
-      ctx.font = '900 88px system-ui, -apple-system, sans-serif';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('SEPTA', 535, 114);
-
-      ctx.fillStyle = accentCss;
-      ctx.font = '800 40px system-ui, -apple-system, sans-serif';
-      ctx.textAlign = 'right';
-      ctx.fillText(tag, c.width - 44, 118);
-
-      const tex = new THREE.CanvasTexture(c);
-      tex.colorSpace = THREE.SRGBColorSpace;
-      tex.anisotropy = 4;
-      texCache.set(key, tex);
-      return tex;
-    };
-
-    const liveryForGroup = (group) => {
-      if (group === 'B1') return { body: 0xff8a00, stripe: 0xfef08a, css: '#ffb84d' };
-      if (group === 'RAIL') return { body: 0x0f766e, stripe: 0x6ee7b7, css: '#34d399' };
-      return { body: 0x0284c7, stripe: 0xe0f2fe, css: '#7dd3fc' };
-    };
-
-    const makeConsist = (group) => {
-      const pal = liveryForGroup(group);
-      const decalTex = makeSeptaDecal(group, pal.css);
-      const root = new THREE.Group();
-      const carCount = group === 'RAIL' ? 4 : 3;
-      const carLen = 44;
-      const gap = 6;
-
-      for (let i = 0; i < carCount; i++) {
-        const car = new THREE.Group();
-        const xOff = (carCount - 1 - i) * (carLen + gap) - ((carCount - 1) * (carLen + gap)) / 2;
-
-        const body = new THREE.Mesh(
-          new THREE.BoxGeometry(carLen - 1.5, 9.6, 13.6),
-          new THREE.MeshStandardMaterial({ color: pal.body, roughness: 0.26, metalness: 0.42 })
-        );
-        body.position.set(xOff, 6.2, 0);
-        car.add(body);
-
-        const stripe = new THREE.Mesh(
-          new THREE.BoxGeometry(carLen - 0.5, 2.4, 14.1),
-          new THREE.MeshStandardMaterial({ color: pal.stripe, roughness: 0.22, metalness: 0.65 })
-        );
-        stripe.position.set(xOff, 2.6, 0);
-        car.add(stripe);
-
-        const sideMat = new THREE.MeshBasicMaterial({ map: decalTex, transparent: true, side: THREE.DoubleSide });
-        const sideGeo = new THREE.PlaneGeometry(carLen - 3, 8.6);
-
-        const leftDecal = new THREE.Mesh(sideGeo, sideMat);
-        leftDecal.position.set(xOff, 6.4, 7.05);
-        car.add(leftDecal);
-
-        const rightDecal = new THREE.Mesh(sideGeo, sideMat);
-        rightDecal.rotation.y = Math.PI;
-        rightDecal.position.set(xOff, 6.4, -7.05);
-        car.add(rightDecal);
-
-        if (i < carCount - 1) {
-          const gangway = new THREE.Mesh(
-            new THREE.BoxGeometry(gap + 2, 8.4, 10.2),
-            new THREE.MeshBasicMaterial({ color: 0x1e293b })
-          );
-          gangway.position.set(xOff + (carLen + gap) / 2, 5.8, 0);
-          car.add(gangway);
-        }
-
-        root.add(car);
-      }
-      return root;
-    };
-
-    const consistGroups = new Map();
-    const heroGroup = makeConsist(selectedVehicle?.group || 'L1');
-    heroGroup.visible = false;
-    scene.add(heroGroup);
-
-    let rafId = 0;
-    const resize = () => {
-      const rect = canvas.getBoundingClientRect();
-      const w = rect.width;
-      const h = rect.height;
-      if (!w || !h) return;
-      renderer.setSize(w, h, false);
-      camera.left = -w / 2;
-      camera.right = w / 2;
-      camera.top = h / 2;
-      camera.bottom = -h / 2;
-      camera.updateProjectionMatrix();
-    };
-
-    const draw = (now) => {
-      resize();
-      const rect = canvas.getBoundingClientRect();
-      const w = rect.width;
-      const h = rect.height;
-      const map = mapRef && 'current' in mapRef ? mapRef.current : mapRef;
-      const trains = trainsWebglRef?.current || [];
-      const activeIds = new Set();
-
-      for (const t of trains) {
-        if (!t || !Array.isArray(t.coords) || t.coords.length !== 2) continue;
-        if (!['L1', 'B1', 'RAIL'].includes(t.group)) continue;
-        const id = String(t.id ?? t.coords.join(','));
-        activeIds.add(id);
-
-        const prev = interpRef.current.get(id);
-        const targetBearing = Number.isFinite(Number(t.bearing)) ? Number(t.bearing) : 90;
-        if (!prev) {
-          interpRef.current.set(id, {
-            lng: t.coords[0],
-            lat: t.coords[1],
-            targetLng: t.coords[0],
-            targetLat: t.coords[1],
-            bearing: targetBearing,
-            group: t.group,
-          });
-        } else {
-          prev.targetLng = t.coords[0];
-          prev.targetLat = t.coords[1];
-          prev.bearing = targetBearing;
-          prev.group = t.group;
-        }
-      }
-
-      for (const [id, st] of interpRef.current.entries()) {
-        if (!activeIds.has(id)) {
-          interpRef.current.delete(id);
-          continue;
-        }
-        st.lng += (st.targetLng - st.lng) * 0.16;
-        st.lat += (st.targetLat - st.lat) * 0.16;
-      }
-
-      const lock = lockRef.current;
-      const trackedId = lock.id;
-      const tracked = trackedId ? interpRef.current.get(trackedId) : null;
-
-      if (
-        map &&
-        tracked &&
-        camMode !== 'free' &&
-        camMode !== '360' &&
-        now > lock.userOverrideUntil &&
-        now - lock.lastFollowMs > 180
-      ) {
-        lock.lastFollowMs = now;
-        hideLegacyRailDots(map);
-        const desiredBearing =
-          camMode === 'side'
-            ? (tracked.bearing + 90) % 360
-            : camMode === 'top'
-              ? tracked.bearing
-              : tracked.bearing;
-        map.easeTo({
-          center: [tracked.lng, tracked.lat],
-          zoom: Math.max(map.getZoom(), camMode === 'top' ? 16.4 : 17.0),
-          pitch: camMode === 'top' ? 0 : camMode === 'side' ? 78 : 68,
-          bearing: desiredBearing,
-          duration: 220,
-          essential: true,
-        });
-      }
-
-      const nextBoxes = [];
-      if (camMode === '360' && (tracked || selectedVehicle)) {
-        for (const [, obj] of consistGroups.entries()) obj.visible = false;
-        const nextGroup = tracked?.group || selectedVehicle?.group || 'L1';
-        if (heroGroup.userData.group !== nextGroup) {
-          const fresh = makeConsist(nextGroup);
-          heroGroup.clear();
-          fresh.children.forEach((c) => heroGroup.add(c));
-          heroGroup.userData.group = nextGroup;
-        }
-        heroGroup.visible = true;
-        heroGroup.position.set(0, -24, 120);
-        heroGroup.rotation.set(orbitRef.current.pitch, orbitRef.current.yaw, 0);
-        heroGroup.scale.setScalar((Math.min(w, h) / 420) * orbitRef.current.zoom);
-      } else {
-        heroGroup.visible = false;
-        if (map && typeof map.project === 'function') {
-          const zoom = map.getZoom();
-          const mapBearing = map.getBearing() || 0;
-          const scale = THREE.MathUtils.clamp(Math.pow(1.26, zoom - 14.8), 0.95, 2.45);
-
-          for (const [id, st] of interpRef.current.entries()) {
-            let obj = consistGroups.get(id);
-            if (!obj) {
-              obj = makeConsist(st.group);
-              scene.add(obj);
-              consistGroups.set(id, obj);
-            }
-
-            const pt = map.project([st.lng, st.lat]);
-            const screenYawRad = ((st.bearing - mapBearing - 90) * Math.PI) / 180;
-            const isLocked = trackedId === id;
-
-            obj.visible = zoom >= 12.6;
-            obj.position.set(pt.x - w / 2, h / 2 - pt.y, 0);
-            obj.rotation.set(0, 0, -screenYawRad);
-            obj.scale.setScalar(scale * (isLocked ? 1.15 : 1.0));
-
-            const halfW = 78 * scale;
-            const halfH = 36 * scale;
-            nextBoxes.push({
-              id,
-              lng: st.lng,
-              lat: st.lat,
-              bearing: st.bearing,
-              minX: pt.x - halfW,
-              maxX: pt.x + halfW,
-              minY: pt.y - halfH,
-              maxY: pt.y + halfH,
-            });
-          }
-        }
-      }
-      screenBoxesRef.current = nextBoxes;
-
-      for (const [id, obj] of consistGroups.entries()) {
-        if (!activeIds.has(id)) {
-          scene.remove(obj);
-          consistGroups.delete(id);
-        }
-      }
-
-      renderer.render(scene, camera);
-      rafId = requestAnimationFrame(draw);
-    };
-
-    rafId = requestAnimationFrame(draw);
-    return () => {
-      cancelAnimationFrame(rafId);
-      texCache.forEach((t) => t.dispose());
-      texCache.clear();
-      renderer.dispose();
-    };
-  }, [mapRef, trainsWebglRef, camMode, selectedVehicle?.id, selectedVehicle?.group]);
-
-  const onPointerDown = (e) => {
-    if (camMode !== '360') return;
-    orbitRef.current.dragging = true;
-    orbitRef.current.lastX = e.clientX;
-    orbitRef.current.lastY = e.clientY;
-  };
-  const onPointerMove = (e) => {
-    if (camMode !== '360' || !orbitRef.current.dragging) return;
-    orbitRef.current.yaw += (e.clientX - orbitRef.current.lastX) * 0.012;
-    orbitRef.current.pitch = THREE.MathUtils.clamp(
-      orbitRef.current.pitch + (e.clientY - orbitRef.current.lastY) * 0.008,
-      -0.65,
-      1.15
-    );
-    orbitRef.current.lastX = e.clientX;
-    orbitRef.current.lastY = e.clientY;
-  };
-  const onPointerUp = () => {
-    orbitRef.current.dragging = false;
-  };
-
-  return (
-    <>
-      <canvas
-        ref={canvasRef}
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={onPointerUp}
-        onPointerLeave={onPointerUp}
-        style={{
-          position: 'absolute',
-          inset: 0,
-          width: '100%',
-          height: '100%',
-          pointerEvents: camMode === '360' ? 'auto' : 'none',
-          cursor: camMode === '360' ? 'grab' : 'default',
-          zIndex: 3,
-          background: camMode === '360' ? 'rgba(2, 6, 23, 0.88)' : 'transparent',
-        }}
-      />
-      <div
-        style={{
-          position: 'absolute',
-          right: 14,
-          bottom: 74,
-          zIndex: 6,
-          display: 'flex',
-          gap: 6,
-          padding: 4,
-          borderRadius: 999,
-          background: 'rgba(9, 18, 36, 0.9)',
-          border: '1px solid rgba(148, 163, 184, 0.25)',
-          backdropFilter: 'blur(10px)',
-        }}
-      >
-        {[
-          ['free', 'Free'],
-          ['ride', 'Ride'],
-          ['side', 'Side'],
-          ['360', '360°'],
-          ['top', 'Top'],
-        ].map(([mode, label]) => (
-          <button
-            key={mode}
-            type="button"
-            onClick={() => {
-              lockRef.current.userOverrideUntil = 0;
-              setCamMode(mode);
-            }}
-            style={{
-              padding: '5px 10px',
-              borderRadius: 999,
-              border: 'none',
-              fontSize: 11,
-              fontWeight: 700,
-              cursor: 'pointer',
-              background: camMode === mode ? '#38bdf8' : 'transparent',
-              color: camMode === mode ? '#04111d' : '#e2e8f0',
-            }}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-    </>
-  );
-}
-
-function createSubwazeTrainLayer(getTrainsRef) {
-  let mapRef = null;
-  let scene = null;
-  let camera = null;
-  let renderer = null;
-  const consistMeshes = new Map();
-
-  const ORIGIN = [-75.1635, 39.9526];
-  const originMerc = maplibregl.MercatorCoordinate.fromLngLat(ORIGIN, 0);
-  const scale = originMerc.meterInMercatorCoordinateUnits();
-
-  function lngLatToWorld([lng, lat], altMeters = 0) {
-    const m = maplibregl.MercatorCoordinate.fromLngLat([lng, lat], altMeters);
-    return new THREE.Vector3(
-      (m.x - originMerc.x) / scale,
-      -(m.y - originMerc.y) / scale,
-      altMeters
-    );
-  }
-
-  function buildTrainGroup(colorHex = '#f97316') {
-    const group = new THREE.Group();
-    const accent = new THREE.Color(colorHex);
-
-    const chassisMat = new THREE.MeshStandardMaterial({ color: 0x090d16, metalness: 0.4, roughness: 0.7 });
-    const glowMat = new THREE.MeshBasicMaterial({ color: accent, transparent: true, opacity: 0.55 });
-    const bodyMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, metalness: 0.82, roughness: 0.2 });
-    const stripeMat = new THREE.MeshStandardMaterial({
-      color: accent,
-      emissive: accent,
-      emissiveIntensity: 0.45,
-      metalness: 0.35,
-      roughness: 0.3,
-    });
-    const glassMat = new THREE.MeshStandardMaterial({ color: 0x020617, metalness: 0.95, roughness: 0.08 });
-    const roofMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.65, roughness: 0.32 });
-
-    // Grounded under-consist neon rail strip
-    const underGlow = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.25, 56), glowMat);
-    underGlow.position.y = 0.25;
-    group.add(underGlow);
-
-    for (const zOff of [-18.5, 0, 18.5]) {
-      const car = new THREE.Group();
-      car.position.set(0, 0, zOff);
-
-      const skirt = new THREE.Mesh(new THREE.BoxGeometry(3.5, 0.9, 15.6), chassisMat);
-      skirt.position.y = 0.75;
-      car.add(skirt);
-
-      const hull = new THREE.Mesh(new THREE.BoxGeometry(3.35, 3.3, 15.2), bodyMat);
-      hull.position.y = 2.65;
-      car.add(hull);
-
-      const belt = new THREE.Mesh(new THREE.BoxGeometry(3.48, 0.85, 15.35), stripeMat);
-      belt.position.y = 2.85;
-      car.add(belt);
-
-      const windows = new THREE.Mesh(new THREE.BoxGeometry(3.52, 0.95, 12.2), glassMat);
-      windows.position.y = 3.75;
-      car.add(windows);
-
-      const roof = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.45, 14.0), roofMat);
-      roof.position.y = 4.45;
-      car.add(roof);
-
-      const capFront = new THREE.Mesh(new THREE.BoxGeometry(3.42, 2.8, 1.1), stripeMat);
-      capFront.position.set(0, 2.5, 7.6);
-      car.add(capFront);
-
-      const capBack = new THREE.Mesh(new THREE.BoxGeometry(3.42, 2.8, 1.1), stripeMat);
-      capBack.position.set(0, 2.5, -7.6);
-      car.add(capBack);
-
-      group.add(car);
+    if (lockState.selectedId === hitId && lockState.mode === 'ride') {
+      setMode('side');
+    } else {
+      lockState.selectedId = hitId;
+      setMode('ride');
     }
+    lockState.userOverrideUntil = 0;
 
-    group.traverse((obj) => { if (obj.isMesh) obj.frustumCulled = false; });
-    return group;
-  }
+    const st = interpMap.get(String(hitId));
+    if (st && typeof onSelectVehicle === 'function') {
+      onSelectVehicle(st.raw);
+    }
+    if (st) {
+      mapRef.easeTo({
+        center: [st.lng, st.lat],
+        zoom: Math.max(mapRef.getZoom(), 17.1),
+        pitch: lockState.mode === 'side' ? 76 : 66,
+        bearing: lockState.mode === 'side' ? (st.bearing + 90) % 360 : st.bearing,
+        duration: 380,
+        essential: true,
+      });
+    }
+  };
+
+  const handleManualOverride = () => {
+    lockState.userOverrideUntil = performance.now() + 4000;
+    if (lockState.mode !== 'free') {
+      setMode('free');
+    }
+  };
 
   return {
-    id: 'septa-trains-webgl',
+    id: layerId,
     type: 'custom',
     renderingMode: '3d',
-
     onAdd(map, gl) {
       mapRef = map;
       scene = new THREE.Scene();
       camera = new THREE.Camera();
 
-      scene.add(new THREE.AmbientLight(0xe2e8f0, 1.45));
-      const keyLight = new THREE.DirectionalLight(0xffffff, 2.8);
-      keyLight.position.set(220, 320, 260);
-      scene.add(keyLight);
-      const cyanRim = new THREE.DirectionalLight(0x38bdf8, 1.25);
-      cyanRim.position.set(-240, -140, 180);
-      scene.add(cyanRim);
+      scene.add(new THREE.AmbientLight(0xffffff, 1.25));
+      const sun = new THREE.DirectionalLight(0xffffff, 1.45);
+      sun.position.set(120, 260, 180);
+      scene.add(sun);
 
-      try {
-        renderer = new THREE.WebGLRenderer({
-          canvas: map.getCanvas(),
-          context: gl,
-          antialias: true,
-        });
-        renderer.autoClear = false; window.__philwayWebglReady = true;
-      } catch (err) {
-        console.warn('[PhilWay] Three.js WebGL context attach failed:', err); window.__philwayWebglErr = String(err && err.message || err);
-        renderer = null;
-      }
+      renderer = new THREE.WebGLRenderer({
+        canvas: map.getCanvas(),
+        context: gl,
+        antialias: true,
+      });
+      renderer.autoClear = false;
+
+      map.on('click', handleMapClick);
+      map.on('dragstart', handleManualOverride);
+      map.on('wheel', handleManualOverride);
     },
-
+    onRemove(map) {
+      if (map) {
+        map.off('click', handleMapClick);
+        map.off('dragstart', handleManualOverride);
+        map.off('wheel', handleManualOverride);
+      }
+      texCache.forEach((t) => t.dispose());
+      texCache.clear();
+      consistMap.clear();
+      interpMap.clear();
+    },
     render(gl, matrix) {
-      const zoom = mapRef ? mapRef.getZoom() : 15;
-      const trains = getTrainsRef.current || [];
-      window.__philwayTrainDebug = {
-        zoom,
-        total: trains.length,
-        rail: trains.filter(t => t && (t.group === 'L1' || t.group === 'B1' || t.group === 'RAIL')).length,
-        sampleGroups: [...new Set(trains.map(t => t && t.group))].slice(0, 8),
-        hasRenderer: Boolean(renderer),
-      };
-      if (!renderer || !scene || !camera) { window.__philwayWebglDisabled = true; return; }
+      const trains = (getTrainsRef && getTrainsRef.current) || [];
       const activeIds = new Set();
 
-      for (const t of trains) {
-        if (!t || !Array.isArray(t.coords)) continue;
-        const isRail = t.group === 'L1' || t.group === 'B1' || t.group === 'RAIL';
-        if (!isRail || zoom < 13.2) continue;
+      for (const v of trains) {
+        if (!v || !Array.isArray(v.coords) || v.coords.length !== 2) continue;
+        if (!['L1', 'B1', 'RAIL'].includes(v.group)) continue;
+        const id = String(v.id ?? v.coords.join(','));
+        activeIds.add(id);
 
-        activeIds.add(t.id);
-        let mesh = consistMeshes.get(t.id);
-        if (!mesh) {
-          mesh = buildTrainGroup(t.color || '#f97316');
-          scene.add(mesh);
-          consistMeshes.set(t.id, mesh);
+        const bearing = Number.isFinite(Number(v.bearing)) ? Number(v.bearing) : 90;
+        const prev = interpMap.get(id);
+        if (!prev) {
+          interpMap.set(id, {
+            lng: v.coords[0],
+            lat: v.coords[1],
+            targetLng: v.coords[0],
+            targetLat: v.coords[1],
+            bearing,
+            group: v.group,
+            raw: v,
+          });
+        } else {
+          prev.targetLng = v.coords[0];
+          prev.targetLat = v.coords[1];
+          prev.bearing = bearing;
+          prev.group = v.group;
+          prev.raw = v;
         }
-
-        mesh.position.copy(lngLatToWorld(t.coords, 0.4));
-        const yaw = -((Number(t.bearing) || 0) * Math.PI) / 180;
-        mesh.rotation.set(0, yaw, 0);
       }
 
-      for (const [id, mesh] of consistMeshes.entries()) {
+      for (const [id, st] of interpMap.entries()) {
         if (!activeIds.has(id)) {
-          scene.remove(mesh);
-          consistMeshes.delete(id);
+          interpMap.delete(id);
+          const mesh = consistMap.get(id);
+          if (mesh) {
+            scene.remove(mesh);
+            consistMap.delete(id);
+          }
+          continue;
         }
+        st.lng += (st.targetLng - st.lng) * 0.18;
+        st.lat += (st.targetLat - st.lat) * 0.18;
       }
 
-      const m = new THREE.Matrix4().fromArray(matrix);
-      const l = new THREE.Matrix4()
-        .makeTranslation(originMerc.x, originMerc.y, originMerc.z)
-        .scale(new THREE.Vector3(scale, -scale, scale));
+      const now = performance.now();
+      const tracked = lockState.selectedId ? interpMap.get(String(lockState.selectedId)) : null;
+      if (
+        mapRef &&
+        tracked &&
+        lockState.mode !== 'free' &&
+        now > lockState.userOverrideUntil &&
+        now - lockState.lastEaseMs > 220
+      ) {
+        lockState.lastEaseMs = now;
+        mapRef.easeTo({
+          center: [tracked.lng, tracked.lat],
+          zoom: Math.max(mapRef.getZoom(), lockState.mode === 'side' ? 17.2 : 16.9),
+          pitch: lockState.mode === 'side' ? 76 : 66,
+          bearing: lockState.mode === 'side' ? (tracked.bearing + 90) % 360 : tracked.bearing,
+          duration: 240,
+          essential: true,
+        });
+      }
 
-      camera.projectionMatrix.copy(m.multiply(l));
-      camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
-      camera.matrixWorldInverse.identity();
+      const mapMatrix = new THREE.Matrix4().fromArray(matrix);
+      camera.projectionMatrix.identity();
+
+      for (const [id, st] of interpMap.entries()) {
+        let mesh = consistMap.get(id);
+        if (!mesh || mesh.userData.group !== st.group) {
+          if (mesh) scene.remove(mesh);
+          mesh = buildConsistMesh(st.group, id);
+          scene.add(mesh);
+          consistMap.set(id, mesh);
+        }
+
+        const merc = maplibregl.MercatorCoordinate.fromLngLat([st.lng, st.lat], 0);
+        const scale = merc.meterInMercatorCoordinateUnits();
+        const yawRad = -((st.bearing - 90) * Math.PI) / 180;
+
+        const worldMat = new THREE.Matrix4()
+          .makeTranslation(merc.x, merc.y, merc.z)
+          .multiply(new THREE.Matrix4().makeScale(scale, -scale, scale))
+          .multiply(new THREE.Matrix4().makeRotationZ(yawRad));
+
+        mesh.matrixAutoUpdate = false;
+        mesh.matrix.copy(worldMat);
+        mesh.matrixWorldNeedsUpdate = true;
+      }
+
+      camera.projectionMatrix.copy(mapMatrix);
       renderer.resetState();
-      gl.enable(gl.DEPTH_TEST);
-      gl.depthFunc(gl.LEQUAL);
-      gl.disable(gl.CULL_FACE);
-      if (mapRef) {
-        const c = mapRef.getCanvas();
-        renderer.setViewport(0, 0, c.width, c.height);
-      }
       renderer.render(scene, camera);
-      if (consistMeshes.size > 0) mapRef?.triggerRepaint();
+      mapRef.triggerRepaint();
     },
   };
 }
 
-const SUBWAZE_CHASE_CAM = { zoom: 16.7, pitch: 72, duration: 450 };
 function applySubwazeChaseCamera(map, coords, bearing) {
   if (!map || !Array.isArray(coords)) return;
   map.easeTo({
@@ -2158,7 +1846,7 @@ function PhilwayMap() {
         id: 'septa-rail-consists-glow',
         type: 'circle',
         source: 'septa-vehicles',
-        filter: ['in', ['get', 'group'], ['literal', ['L1', 'B1', 'RAIL']]],
+        filter: ['!', ['in', ['get', 'group'], ['literal', ['L1', 'B1', 'RAIL']]]],
         paint: {
           'circle-opacity': 0,
           'circle-radius': ['interpolate', ['linear'], ['zoom'], 12, 4, 16, 8],
@@ -2503,8 +2191,7 @@ function PhilwayMap() {
     <div style={{ width: '100%', height: '100vh', position: 'relative', overflow: 'hidden', background: '#050912', color: '#f8fafc', fontFamily: 'system-ui, sans-serif' }}>
       <div style={{ position: 'relative', width: '100%', height: '100%' }}>
         <div ref={mapContainerRef} style={{ width: '100%', height: '100%' }} />
-        <PhilWaySubwazeOverlay mapRef={mapRef} trainsWebglRef={trainsWebglRef} selectedVehicle={selected} />
-      </div>
+</div>
 
       <div style={{ position: 'absolute', top: 12, left: 12, right: 12, paddingRight: 168, display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'flex-start', pointerEvents: 'none' }}>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
