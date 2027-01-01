@@ -598,9 +598,9 @@ function createSubwazeTrainLayer(getTrainsRef) {
           context: gl,
           antialias: true,
         });
-        renderer.autoClear = false;
+        renderer.autoClear = false; window.__philwayWebglReady = true;
       } catch (err) {
-        console.warn('[PhilWay] Three.js WebGL context attach failed:', err);
+        console.warn('[PhilWay] Three.js WebGL context attach failed:', err); window.__philwayWebglErr = String(err && err.message || err);
         renderer = null;
       }
     },
@@ -612,6 +612,7 @@ function createSubwazeTrainLayer(getTrainsRef) {
         zoom,
         total: trains.length,
         rail: trains.filter(t => t && (t.group === 'L1' || t.group === 'B1' || t.group === 'RAIL')).length,
+        sampleGroups: [...new Set(trains.map(t => t && t.group))].slice(0, 8),
         hasRenderer: Boolean(renderer),
       };
       if (!renderer || !scene || !camera) { window.__philwayWebglDisabled = true; return; }
@@ -652,6 +653,12 @@ function createSubwazeTrainLayer(getTrainsRef) {
       camera.matrixWorldInverse.identity();
       renderer.resetState();
       gl.enable(gl.DEPTH_TEST);
+      gl.depthFunc(gl.LEQUAL);
+      gl.disable(gl.CULL_FACE);
+      if (mapRef) {
+        const c = mapRef.getCanvas();
+        renderer.setViewport(0, 0, c.width, c.height);
+      }
       renderer.render(scene, camera);
       if (consistMeshes.size > 0) mapRef?.triggerRepaint();
     },
