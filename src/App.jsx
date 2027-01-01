@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 const SUPPORT_STRIPE_URL = 'https://www.paypal.com/paypalme/warech'; // Replace with your blockPad Core LLC Stripe Payment Link
 import { recordRouteCheck, predictCurrentRoute } from './utils/routeLearning';
 import { fetchStationArrivals } from './utils/septaSchedule';
@@ -492,6 +493,192 @@ function shortLineTag(line) {
   return line.replace(/[^A-Za-z0-9]/g, '').slice(0, 3).toUpperCase() || 'RAIL';
 }
 
+
+
+function PhilWaySubwazeOverlay({ mapRef, trainsWebglRef }) {
+  const canvasRef = React.useRef(null);
+
+  React.useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    let renderer;
+    try {
+      renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    } catch (e) {
+      console.warn('[PhilWay] Overlay Three.js init failed:', e);
+      return;
+    }
+
+    const scene = new THREE.Scene();
+    const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 1000);
+    camera.position.z = 500;
+
+    scene.add(new THREE.AmbientLight(0xffffff, 1.15));
+    const keyLight = new THREE.DirectionalLight(0xffffff, 1.35);
+    keyLight.position.set(180, 320, 260);
+    scene.add(keyLight);
+
+    const consistGroups = new Map();
+
+    const liveryForGroup = (group, fallbackColor) => {
+      if (group === 'B1') return { body: 0xff8a00, stripe: 0xf8fafc, glow: 0xffb84d };
+      if (group === 'RAIL') return { body: 0x0f766e, stripe: 0x34d399, glow: 0x6ee7b7 };
+      return { body: 0x0284c7, stripe: 0xe2e8f0, glow: 0x7dd3fc }; // L1 default
+    };
+
+    const makeConsist = (group, color) => {
+      const pal = liveryForGroup(group, color);
+      const root = new THREE.Group();
+      const carCount = group === 'RAIL' ? 4 : 3;
+      const carLen = 28;
+      const gap = 4.5;
+
+      for (let i = 0; i < carCount; i++) {
+        const car = new THREE.Group();
+        const xOff = (carCount - 1 - i) * (carLen + gap) - ((carCount - 1) * (carLen + gap)) / 2;
+
+        // Chassis
+        const chassis = new THREE.Mesh(
+          new THREE.BoxGeometry(carLen, 5, 9.5),
+          new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.6, metalness: 0.3 })
+        );
+        chassis.position.set(xOff, 0, 0);
+        car.add(chassis);
+
+        // Route upper body
+        const body = new THREE.Mesh(
+          new THREE.BoxGeometry(carLen - 1.2, 6.2, 8.8),
+          new THREE.MeshStandardMaterial({ color: pal.body, roughness: 0.28, metalness: 0.45 })
+        );
+        body.position.set(xOff, 4.8, 0);
+        car.add(body);
+
+        // Metallic/accent band
+        const band = new THREE.Mesh(
+          new THREE.BoxGeometry(carLen - 0.6, 2.0, 9.2),
+          new THREE.MeshStandardMaterial({ color: pal.stripe, roughness: 0.2, metalness: 0.7 })
+        );
+        band.position.set(xOff, 2.6, 0);
+        car.add(band);
+
+        // Articulation bellows between cars
+        if (i < carCount - 1) {
+          const gangway = new THREE.Mesh(
+            new THREE.BoxGeometry(gap + 1.2, 6.5, 6.8),
+            new THREE.MeshBasicMaterial({ color: 0x1e293b })
+          );
+          gangway.position.set(xOff + (carLen + gap) / 2, 3.6, 0);
+          car.add(gangway);
+        }
+
+        // Nose headlight glow on lead car
+        if (i === 0) {
+          const beam = new THREE.Mesh(
+            new THREE.ConeGeometry(7.5, 26, 12, 1, true),
+            new THREE.MeshBasicMaterial({
+              color: 0xffffff,
+              transparent: true,
+              opacity: 0.42,
+              side: THREE.DoubleSide,
+              depthWrite: false,
+            })
+          );
+          beam.rotation.z = -Math.PI / 2;
+          beam.position.set(xOff + carLen / 2 + 12, 4.2, 0);
+          car.add(beam);
+        }
+
+        root.add(car);
+      }
+      return root;
+    };
+
+    let rafId = 0;
+    const resize = () => {
+      const parent = canvas.parentElement;
+      if (!parent) return;
+      const w = parent.clientWidth;
+      const h = parent.clientHeight;
+      if (w === 0 || h === 0) return;
+      renderer.setSize(w, h, false);
+      camera.left = -w / 2;
+      camera.right = w / 2;
+      camera.top = h / 2;
+      camera.bottom = -h / 2;
+      camera.updateProjectionMatrix();
+    };
+
+    const draw = () => {
+      resize();
+      const map = mapRef?.current;
+      const trains = trainsWebglRef?.current || [];
+      const activeIds = new Set();
+
+      if (map && typeof map.project === 'function') {
+        const zoom = map.getZoom();
+        const w = canvas.clientWidth;
+        const h = canvas.clientHeight;
+        const scale = THREE.MathUtils.clamp(Math.pow(1.22, zoom - 14.5), 0.35, 2.2);
+
+        for (const t of trains) {
+          if (!t || !Array.isArray(t.coords) || t.coords.length !== 2) continue;
+          if (!['L1', 'B1', 'RAIL'].includes(t.group)) continue;
+
+          const id = String(t.id ?? t.coords.join(','));
+          activeIds.add(id);
+
+          let obj = consistGroups.get(id);
+          if (!obj) {
+            obj = makeConsist(t.group, t.color);
+            scene.add(obj);
+            consistGroups.set(id, obj);
+          }
+
+          const pt = map.project(t.coords);
+          const pitchRad = ((map.getPitch() || 0) * Math.PI) / 180;
+          const bearingRad = (((Number(t.bearing) || 0) - (map.getBearing() || 0)) * Math.PI) / 180;
+
+          obj.visible = zoom >= 12.8;
+          obj.position.set(pt.x - w / 2, h / 2 - pt.y, 12);
+          obj.rotation.set(pitchRad * 0.45, 0, -bearingRad);
+          obj.scale.setScalar(scale);
+        }
+      }
+
+      for (const [id, obj] of consistGroups.entries()) {
+        if (!activeIds.has(id)) {
+          scene.remove(obj);
+          consistGroups.delete(id);
+        }
+      }
+
+      renderer.render(scene, camera);
+      rafId = requestAnimationFrame(draw);
+    };
+
+    rafId = requestAnimationFrame(draw);
+    return () => {
+      cancelAnimationFrame(rafId);
+      renderer.dispose();
+    };
+  }, [mapRef, trainsWebglRef]);
+
+  return (
+    <canvas
+      ref={canvasRef}
+      style={{
+        position: 'absolute',
+        inset: 0,
+        width: '100%',
+        height: '100%',
+        pointerEvents: 'none',
+        zIndex: 4,
+      }}
+    />
+  );
+}
 
 function createSubwazeTrainLayer(getTrainsRef) {
   let mapRef = null;
