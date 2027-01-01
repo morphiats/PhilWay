@@ -1596,6 +1596,7 @@ function PhilwayMap() {
         }));
         vehicleSrc.setData({ type: 'FeatureCollection', features: vehicleFeatures });
         train3dSrc?.setData({ type: 'FeatureCollection', features: train3dFeatures });
+        if (map.getLayer('philway-septa-3d-layer')) map.triggerRepaint();
         trailSrc.setData({ type: 'FeatureCollection', features: trailFeatures });
 
         if (followedTarget && frameCount % 8 === 0 && !userGestureRef.current && !map.isMoving()) {
@@ -1818,7 +1819,6 @@ function PhilwayMap() {
         id: 'septa-trains-3d-extrusion',
         type: 'fill-extrusion',
         source: 'septa-trains-3d',
-        minzoom: 10.5,
         maxzoom: 22,
         paint: {
           'fill-extrusion-color': ['get', 'color'],
