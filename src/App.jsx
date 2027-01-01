@@ -612,14 +612,15 @@ function PhilWaySubwazeOverlay({ mapRef, trainsWebglRef }) {
 
     const draw = () => {
       resize();
-      const map = mapRef?.current;
+      const map = mapRef && 'current' in mapRef ? mapRef.current : mapRef;
       const trains = trainsWebglRef?.current || [];
       const activeIds = new Set();
 
       if (map && typeof map.project === 'function') {
         const zoom = map.getZoom();
-        const w = canvas.clientWidth;
-        const h = canvas.clientHeight;
+        const rect = canvas.getBoundingClientRect();
+        const w = rect.width;
+        const h = rect.height;
         const scale = THREE.MathUtils.clamp(Math.pow(1.22, zoom - 14.5), 0.35, 2.2);
 
         for (const t of trains) {
@@ -2221,7 +2222,10 @@ function PhilwayMap() {
 
   return (
     <div style={{ width: '100%', height: '100vh', position: 'relative', overflow: 'hidden', background: '#050912', color: '#f8fafc', fontFamily: 'system-ui, sans-serif' }}>
-      <div ref={mapContainerRef} style={{ width: '100%', height: '100%' }} />
+      <div style={{ position: 'relative', width: '100%', height: '100%' }}>
+        <div ref={mapContainerRef} style={{ width: '100%', height: '100%' }} />
+        <PhilWaySubwazeOverlay mapRef={mapRef} trainsWebglRef={trainsWebglRef} />
+      </div>
 
       <div style={{ position: 'absolute', top: 12, left: 12, right: 12, paddingRight: 168, display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'flex-start', pointerEvents: 'none' }}>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
