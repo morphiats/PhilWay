@@ -1780,12 +1780,14 @@ function PhilwayMap() {
         id: 'philway-directions-glow',
         type: 'line',
         source: 'philway-directions',
+        maxzoom: 13.5,
         paint: { 'line-color': '#38bdf8', 'line-width': 11, 'line-opacity': 0.28 },
       });
       map.addLayer({
         id: 'philway-directions-line',
         type: 'line',
         source: 'philway-directions',
+        maxzoom: 13.5,
         paint: { 'line-color': '#38bdf8', 'line-width': 4.5, 'line-dasharray': [2, 1.2] },
       });
 
@@ -1794,6 +1796,7 @@ function PhilwayMap() {
         id: 'philway-direction-pins-circle',
         type: 'circle',
         source: 'philway-direction-pins',
+        maxzoom: 13.5,
         paint: {
           'circle-radius': 8,
           'circle-color': ['case', ['==', ['get', 'role'], 'Origin'], '#10b981', '#38bdf8'],
