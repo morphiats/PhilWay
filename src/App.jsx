@@ -497,10 +497,73 @@ function shortLineTag(line) {
 
 function PhilWaySubwazeOverlay({ mapRef, trainsWebglRef, selectedVehicle }) {
   const canvasRef = useRef(null);
-  const [camMode, setCamMode] = useState('follow'); // follow | side | 360 | top
-  const orbitRef = useRef({ yaw: 0.65, pitch: 0.36, dragging: false, lastX: 0, lastY: 0, zoom: 1.05 });
   const interpRef = useRef(new Map());
-  const lastFollowTickRef = useRef(0);
+  const screenBoxesRef = useRef([]);
+  const lockRef = useRef({
+    id: null,
+    mode: 'free', // free | ride | side
+    orbitYawOffset: 0,
+    lastFollowMs: 0,
+    userOverrideUntil: 0,
+  });
+
+  useEffect(() => {
+    const map = mapRef && 'current' in mapRef ? mapRef.current : mapRef;
+    if (!map) return;
+
+    const markManualOverride = () => {
+      lockRef.current.userOverrideUntil = performance.now() + 3500;
+      if (lockRef.current.mode === 'ride') {
+        lockRef.current.mode = 'side';
+      }
+    };
+
+    const onMapClick = (e) => {
+      const pt = e.point;
+      if (!pt) return;
+      const hit = screenBoxesRef.current.find(
+        (b) => pt.x >= b.minX && pt.x <= b.maxX && pt.y >= b.minY && pt.y <= b.maxY
+      );
+      if (hit) {
+        const sameTrain = lockRef.current.id === hit.id;
+        lockRef.current.id = hit.id;
+        lockRef.current.mode = sameTrain && lockRef.current.mode === 'ride' ? 'side' : 'ride';
+        lockRef.current.orbitYawOffset = 0;
+        lockRef.current.userOverrideUntil = 0;
+        map.easeTo({
+          center: [hit.lng, hit.lat],
+          zoom: Math.max(map.getZoom(), 17.1),
+          pitch: lockRef.current.mode === 'ride' ? 68 : 78,
+          bearing: lockRef.current.mode === 'ride' ? hit.bearing : (hit.bearing + 90) % 360,
+          duration: 420,
+          essential: true,
+        });
+      } else if (lockRef.current.mode !== 'free') {
+        lockRef.current.mode = 'free';
+        lockRef.current.id = null;
+      }
+    };
+
+    const onDragStart = () => markManualOverride();
+    const onWheel = () => markManualOverride();
+
+    map.on('click', onMapClick);
+    map.on('dragstart', onDragStart);
+    map.on('wheel', onWheel);
+    return () => {
+      map.off('click', onMapClick);
+      map.off('dragstart', onDragStart);
+      map.off('wheel', onWheel);
+    };
+  }, [mapRef]);
+
+  useEffect(() => {
+    if (selectedVehicle?.id != null) {
+      lockRef.current.id = String(selectedVehicle.id);
+      lockRef.current.mode = 'ride';
+      lockRef.current.userOverrideUntil = 0;
+    }
+  }, [selectedVehicle?.id]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -519,8 +582,8 @@ function PhilWaySubwazeOverlay({ mapRef, trainsWebglRef, selectedVehicle }) {
     const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 2000);
     camera.position.set(0, 0, 600);
 
-    scene.add(new THREE.AmbientLight(0xffffff, 1.3));
-    const keyLight = new THREE.DirectionalLight(0xffffff, 1.45);
+    scene.add(new THREE.AmbientLight(0xffffff, 1.35));
+    const keyLight = new THREE.DirectionalLight(0xffffff, 1.5);
     keyLight.position.set(220, 360, 320);
     scene.add(keyLight);
 
@@ -536,7 +599,7 @@ function PhilWaySubwazeOverlay({ mapRef, trainsWebglRef, selectedVehicle }) {
       const ctx = c.getContext('2d');
       ctx.clearRect(0, 0, c.width, c.height);
 
-      ctx.fillStyle = 'rgba(9, 18, 36, 0.92)';
+      ctx.fillStyle = 'rgba(9, 18, 36, 0.94)';
       ctx.beginPath();
       ctx.roundRect(12, 24, c.width - 24, c.height - 48, 24);
       ctx.fill();
@@ -577,7 +640,7 @@ function PhilWaySubwazeOverlay({ mapRef, trainsWebglRef, selectedVehicle }) {
       const decalTex = makeSeptaDecal(group, pal.css);
       const root = new THREE.Group();
       const carCount = group === 'RAIL' ? 4 : 3;
-      const carLen = 42;
+      const carLen = 44;
       const gap = 6;
 
       for (let i = 0; i < carCount; i++) {
@@ -585,34 +648,34 @@ function PhilWaySubwazeOverlay({ mapRef, trainsWebglRef, selectedVehicle }) {
         const xOff = (carCount - 1 - i) * (carLen + gap) - ((carCount - 1) * (carLen + gap)) / 2;
 
         const body = new THREE.Mesh(
-          new THREE.BoxGeometry(carLen - 1.5, 9.2, 13.2),
-          new THREE.MeshStandardMaterial({ color: pal.body, roughness: 0.28, metalness: 0.4 })
+          new THREE.BoxGeometry(carLen - 1.5, 9.6, 13.6),
+          new THREE.MeshStandardMaterial({ color: pal.body, roughness: 0.26, metalness: 0.42 })
         );
         body.position.set(xOff, 6.2, 0);
         car.add(body);
 
         const stripe = new THREE.Mesh(
-          new THREE.BoxGeometry(carLen - 0.5, 2.2, 13.7),
+          new THREE.BoxGeometry(carLen - 0.5, 2.4, 14.1),
           new THREE.MeshStandardMaterial({ color: pal.stripe, roughness: 0.22, metalness: 0.65 })
         );
         stripe.position.set(xOff, 2.6, 0);
         car.add(stripe);
 
         const sideMat = new THREE.MeshBasicMaterial({ map: decalTex, transparent: true, side: THREE.DoubleSide });
-        const sideGeo = new THREE.PlaneGeometry(carLen - 3, 8.2);
+        const sideGeo = new THREE.PlaneGeometry(carLen - 3, 8.6);
 
         const leftDecal = new THREE.Mesh(sideGeo, sideMat);
-        leftDecal.position.set(xOff, 6.4, 6.85);
+        leftDecal.position.set(xOff, 6.4, 7.05);
         car.add(leftDecal);
 
         const rightDecal = new THREE.Mesh(sideGeo, sideMat);
         rightDecal.rotation.y = Math.PI;
-        rightDecal.position.set(xOff, 6.4, -6.85);
+        rightDecal.position.set(xOff, 6.4, -7.05);
         car.add(rightDecal);
 
         if (i < carCount - 1) {
           const gangway = new THREE.Mesh(
-            new THREE.BoxGeometry(gap + 2, 8.2, 10),
+            new THREE.BoxGeometry(gap + 2, 8.4, 10.2),
             new THREE.MeshBasicMaterial({ color: 0x1e293b })
           );
           gangway.position.set(xOff + (carLen + gap) / 2, 5.8, 0);
@@ -621,7 +684,7 @@ function PhilWaySubwazeOverlay({ mapRef, trainsWebglRef, selectedVehicle }) {
 
         if (i === 0) {
           const glow = new THREE.Mesh(
-            new THREE.CircleGeometry(5.5, 16),
+            new THREE.CircleGeometry(5.6, 16),
             new THREE.MeshBasicMaterial({
               color: 0xffffff,
               transparent: true,
@@ -641,11 +704,8 @@ function PhilWaySubwazeOverlay({ mapRef, trainsWebglRef, selectedVehicle }) {
     };
 
     const consistGroups = new Map();
-    const heroGroup = makeConsist(selectedVehicle?.group || 'L1');
-    heroGroup.visible = false;
-    scene.add(heroGroup);
-
     let rafId = 0;
+
     const resize = () => {
       const rect = canvas.getBoundingClientRect();
       const w = rect.width;
@@ -668,7 +728,6 @@ function PhilWaySubwazeOverlay({ mapRef, trainsWebglRef, selectedVehicle }) {
       const trains = trainsWebglRef?.current || [];
       const activeIds = new Set();
 
-      // Update smooth track interpolation states
       for (const t of trains) {
         if (!t || !Array.isArray(t.coords) || t.coords.length !== 2) continue;
         if (!['L1', 'B1', 'RAIL'].includes(t.group)) continue;
@@ -699,70 +758,70 @@ function PhilWaySubwazeOverlay({ mapRef, trainsWebglRef, selectedVehicle }) {
           interpRef.current.delete(id);
           continue;
         }
-        st.lng += (st.targetLng - st.lng) * 0.14;
-        st.lat += (st.targetLat - st.lat) * 0.14;
+        st.lng += (st.targetLng - st.lng) * 0.16;
+        st.lat += (st.targetLat - st.lat) * 0.16;
       }
 
-      // Continuous real-time ride-along camera for selected train
-      const fallbackId = (() => {
-        if (selectedVehicle?.id != null) return String(selectedVehicle.id);
-        const first = interpRef.current.keys().next();
-        return first && !first.done ? first.value : null;
-      })();
-      const activeId = fallbackId;
-      const tracked = activeId ? interpRef.current.get(activeId) : null;
-      if (map && tracked && (camMode === 'follow' || camMode === 'side') && now - lastFollowTickRef.current > 240) {
-        lastFollowTickRef.current = now;
-        const desiredBearing = camMode === 'side' ? (tracked.bearing + 90) % 360 : tracked.bearing;
+      const lock = lockRef.current;
+      const tracked = lock.id ? interpRef.current.get(lock.id) : null;
+      if (
+        map &&
+        tracked &&
+        lock.mode !== 'free' &&
+        now > lock.userOverrideUntil &&
+        now - lock.lastFollowMs > 260
+      ) {
+        lock.lastFollowMs = now;
+        const desiredBearing =
+          lock.mode === 'side' ? (tracked.bearing + 90) % 360 : tracked.bearing;
         map.easeTo({
           center: [tracked.lng, tracked.lat],
-          zoom: Math.max(map.getZoom(), camMode === 'side' ? 17.2 : 16.9),
-          pitch: camMode === 'side' ? 78 : 72,
+          zoom: Math.max(map.getZoom(), lock.mode === 'side' ? 17.3 : 17.0),
+          pitch: lock.mode === 'side' ? 78 : 68,
           bearing: desiredBearing,
-          duration: 280,
+          duration: 300,
           essential: true,
         });
       }
 
-      if (camMode === '360' && (tracked || selectedVehicle)) {
-        for (const [, obj] of consistGroups.entries()) obj.visible = false;
-        const nextGroup = tracked?.group || selectedVehicle?.group || 'L1';
-        if (heroGroup.userData.group !== nextGroup) {
-          const fresh = makeConsist(nextGroup);
-          heroGroup.clear();
-          fresh.children.forEach((c) => heroGroup.add(c));
-          heroGroup.userData.group = nextGroup;
-        }
-        heroGroup.visible = true;
-        heroGroup.position.set(0, -28, 120);
-        heroGroup.rotation.set(orbitRef.current.pitch, orbitRef.current.yaw, 0);
-        heroGroup.scale.setScalar((Math.min(w, h) / 420) * orbitRef.current.zoom);
-      } else {
-        heroGroup.visible = false;
-        if (map && typeof map.project === 'function') {
-          const zoom = map.getZoom();
-          const mapBearing = map.getBearing() || 0;
-          const scale = THREE.MathUtils.clamp(Math.pow(1.26, zoom - 14.8), 0.9, 2.35);
+      const nextBoxes = [];
+      if (map && typeof map.project === 'function') {
+        const zoom = map.getZoom();
+        const mapBearing = map.getBearing() || 0;
+        const scale = THREE.MathUtils.clamp(Math.pow(1.26, zoom - 14.8), 0.95, 2.45);
 
-          for (const [id, st] of interpRef.current.entries()) {
-            let obj = consistGroups.get(id);
-            if (!obj) {
-              obj = makeConsist(st.group);
-              scene.add(obj);
-              consistGroups.set(id, obj);
-            }
-
-            const pt = map.project([st.lng, st.lat]);
-            const screenYawRad = ((st.bearing - mapBearing - 90) * Math.PI) / 180;
-            const isSelected = activeId && id === activeId;
-
-            obj.visible = zoom >= 12.6;
-            obj.position.set(pt.x - w / 2, h / 2 - pt.y, isSelected ? 12 : 6);
-            obj.rotation.set(0, 0, -screenYawRad);
-            obj.scale.setScalar(scale * (isSelected ? 1.18 : 1.0));
+        for (const [id, st] of interpRef.current.entries()) {
+          let obj = consistGroups.get(id);
+          if (!obj) {
+            obj = makeConsist(st.group);
+            scene.add(obj);
+            consistGroups.set(id, obj);
           }
+
+          const pt = map.project([st.lng, st.lat]);
+          const screenYawRad = ((st.bearing - mapBearing - 90) * Math.PI) / 180;
+          const isLocked = lock.id === id && lock.mode !== 'free';
+
+          obj.visible = zoom >= 12.6;
+          obj.position.set(pt.x - w / 2, h / 2 - pt.y, isLocked ? 14 : 6);
+          obj.rotation.set(0, 0, -screenYawRad);
+          obj.scale.setScalar(scale * (isLocked ? 1.2 : 1.0));
+
+          const halfW = 78 * scale;
+          const halfH = 36 * scale;
+          nextBoxes.push({
+            id,
+            lng: st.lng,
+            lat: st.lat,
+            bearing: st.bearing,
+            minX: pt.x - halfW,
+            maxX: pt.x + halfW,
+            minY: pt.y - halfH,
+            maxY: pt.y + halfH,
+          });
         }
       }
+      screenBoxesRef.current = nextBoxes;
 
       for (const [id, obj] of consistGroups.entries()) {
         if (!activeIds.has(id)) {
@@ -782,89 +841,21 @@ function PhilWaySubwazeOverlay({ mapRef, trainsWebglRef, selectedVehicle }) {
       texCache.clear();
       renderer.dispose();
     };
-  }, [mapRef, trainsWebglRef, camMode, selectedVehicle?.id, selectedVehicle?.group]);
-
-  const onPointerDown = (e) => {
-    if (camMode !== '360') return;
-    orbitRef.current.dragging = true;
-    orbitRef.current.lastX = e.clientX;
-    orbitRef.current.lastY = e.clientY;
-  };
-  const onPointerMove = (e) => {
-    if (camMode !== '360' || !orbitRef.current.dragging) return;
-    orbitRef.current.yaw += (e.clientX - orbitRef.current.lastX) * 0.012;
-    orbitRef.current.pitch = THREE.MathUtils.clamp(
-      orbitRef.current.pitch + (e.clientY - orbitRef.current.lastY) * 0.008,
-      -0.65,
-      1.15
-    );
-    orbitRef.current.lastX = e.clientX;
-    orbitRef.current.lastY = e.clientY;
-  };
-  const onPointerUp = () => {
-    orbitRef.current.dragging = false;
-  };
+  }, [mapRef, trainsWebglRef, selectedVehicle?.id]);
 
   return (
-    <>
-      <canvas
-        ref={canvasRef}
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={onPointerUp}
-        onPointerLeave={onPointerUp}
-        style={{
-          position: 'absolute',
-          inset: 0,
-          width: '100%',
-          height: '100%',
-          pointerEvents: camMode === '360' ? 'auto' : 'none',
-          cursor: camMode === '360' ? 'grab' : 'default',
-          zIndex: 3,
-          background: camMode === '360' ? 'rgba(2, 6, 23, 0.86)' : 'transparent',
-        }}
-      />
-      <div
-        style={{
-          position: 'absolute',
-          right: 14,
-          bottom: 74,
-          zIndex: 6,
-          display: 'flex',
-          gap: 6,
-          padding: 4,
-          borderRadius: 999,
-          background: 'rgba(9, 18, 36, 0.88)',
-          border: '1px solid rgba(148, 163, 184, 0.25)',
-          backdropFilter: 'blur(10px)',
-        }}
-      >
-        {[
-          ['follow', 'Ride'],
-          ['side', 'Side'],
-          ['360', '360°'],
-          ['top', 'Top'],
-        ].map(([mode, label]) => (
-          <button
-            key={mode}
-            type="button"
-            onClick={() => setCamMode(mode)}
-            style={{
-              padding: '5px 10px',
-              borderRadius: 999,
-              border: 'none',
-              fontSize: 11,
-              fontWeight: 700,
-              cursor: 'pointer',
-              background: camMode === mode ? '#38bdf8' : 'transparent',
-              color: camMode === mode ? '#04111d' : '#e2e8f0',
-            }}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-    </>
+    <canvas
+      ref={canvasRef}
+      style={{
+        position: 'absolute',
+        inset: 0,
+        width: '100%',
+        height: '100%',
+        pointerEvents: 'none',
+        zIndex: 3,
+        background: 'transparent',
+      }}
+    />
   );
 }
 
