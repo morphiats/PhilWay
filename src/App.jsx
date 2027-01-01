@@ -492,6 +492,18 @@ function shortLineTag(line) {
   return line.replace(/[^A-Za-z0-9]/g, '').slice(0, 3).toUpperCase() || 'RAIL';
 }
 
+const SUBWAZE_CHASE_CAM = { zoom: 16.7, pitch: 72, duration: 450 };
+function applySubwazeChaseCamera(map, coords, bearing) {
+  if (!map || !Array.isArray(coords)) return;
+  map.easeTo({
+    center: coords,
+    bearing: Number.isFinite(bearing) ? bearing : map.getBearing(),
+    pitch: SUBWAZE_CHASE_CAM.pitch,
+    zoom: Math.max(map.getZoom(), SUBWAZE_CHASE_CAM.zoom),
+    duration: SUBWAZE_CHASE_CAM.duration,
+    essential: true,
+  });
+}
 function getDelayStyle(lateMinutes) {
   if (lateMinutes >= 6) return { icon: 'consist-rail-late', color: '#ef4444', label: `${lateMinutes}m late` };
   if (lateMinutes >= 1) return { icon: 'consist-rail-warn', color: '#f59e0b', label: `${lateMinutes}m late` };
@@ -1507,7 +1519,7 @@ function PhilwayMap() {
         const feat = e.features?.[0];
         if (!feat) return;
         setSelectedStation(null);
-        map.easeTo({ center: feat.geometry.coordinates, zoom: 15.2, duration: 600 });
+        applySubwazeChaseCamera(map, feat.geometry.coordinates, Number(feat.properties?.bearing));
         setSelected({ ...feat.properties, late: Number(feat.properties.late) || 0 });
       });
 
