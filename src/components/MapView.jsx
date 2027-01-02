@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Map, NavigationControl } from 'maplibre-gl';
+import MapLibreWorker from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker';
 import { SEPTA_CORRIDORS, INITIAL_TRAINS } from '../data/septaLines';
 
 const BASE_STYLE = {
@@ -38,6 +39,7 @@ export default function MapView({ activeFilter, filter = 'ALL', jumpTarget, onSe
         zoom: 12.2,
         pitch: 0,
         bearing: 0,
+        workerClass: MapLibreWorker,
       });
     } catch (err) {
       setMapError(err?.message || String(err));
