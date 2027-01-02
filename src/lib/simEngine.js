@@ -54,91 +54,101 @@ export function samplePolyline(index, progress) {
   return { coords: [lng, lat], bearing };
 }
 
+function snapshotTrain(tr) {
+  const sampled = samplePolyline(tr.index, tr.progress);
+  const distance = tr.progress * tr.index.totalMeters;
+  const positions = tr.index.cumMeters;
+  let nextIndex;
+  if (tr.dir === 1) {
+    nextIndex = positions.findIndex((d) => d > distance + 0.01);
+    if (nextIndex === -1) nextIndex = positions.length - 1;
+  } else {
+    nextIndex = 0;
+    for (let i = positions.length - 1; i >= 0; i--) {
+      if (positions[i] < distance - 0.01) { nextIndex = i; break; }
+    }
+  }
+  return {
+    id: tr.id, line: tr.line, group: tr.group, label: tr.label, color: tr.color,
+    dest: tr.stops?.[tr.dir === 1 ? positions.length - 1 : 0] ?? tr.dest,
+    nextStop: tr.stops?.[nextIndex] ?? tr.nextStop,
+    speedMph: tr.speedMph, progress: tr.progress,
+    bearing: tr.dir === 1 ? sampled.bearing : (sampled.bearing + 180) % 360,
+    coords: sampled.coords,
+    trail: tr.trail.slice(),
+  };
+}
+
+function makeState(trains) {
+  return trains.map((t) => ({
+    ...t, index: buildPolylineIndex(t.coords), progress: t.startProgress ?? 0,
+    dir: t.dir ?? 1, trail: [],
+  }));
+}
+
+export function initialSnapshot(trains) {
+  return makeState(trains).map(snapshotTrain);
+}
+
+// The simulation is independent of MapLibre so a renderer failure cannot stop it.
 export function createSimEngine({ trains, onFrame, speedMultiplier = 1 }) {
   let rafId = null;
-  let lastTime = 0;
+  let lastTime = null;
+  let lastEmit = -Infinity;
+  let lastTrail = -Infinity;
   let paused = false;
   let multiplier = speedMultiplier;
-
-  const state = trains.map((t) => {
-    const index = buildPolylineIndex(t.coords);
-    return {
-      ...t,
-      index,
-      progress: t.startProgress ?? 0,
-      dir: t.dir ?? 1,
-      trail: [],
-    };
-  });
+  let running = false;
+  const state = makeState(trains);
+  const emit = () => onFrame(state.map(snapshotTrain));
 
   function step(now) {
-    if (!lastTime) lastTime = now;
-    const dtSec = Math.min(0.1, (now - lastTime) / 1000);
+    if (!running) return;
+    const dtSec = lastTime === null ? 0 : Math.max(0, Math.min(0.1, (now - lastTime) / 1000));
     lastTime = now;
-
     if (!paused) {
-      const snapshot = state.map((tr) => {
+      for (const tr of state) {
         const metersPerSec = (tr.speedMph ?? 32) * 0.44704 * multiplier;
-        const delta = (metersPerSec * dtSec) / tr.index.totalMeters;
-        tr.progress += delta * tr.dir;
-
+        tr.progress += metersPerSec * dtSec * tr.dir / tr.index.totalMeters;
         if (tr.progress >= 1) {
-          tr.progress = 1;
-          tr.dir = -1;
+          tr.progress = 1; tr.dir = -1; tr.trail = [];
         } else if (tr.progress <= 0) {
-          tr.progress = 0;
-          tr.dir = 1;
+          tr.progress = 0; tr.dir = 1; tr.trail = [];
         }
-
-        const sampled = samplePolyline(tr.index, tr.progress);
-        const bearing =
-          tr.dir === 1 ? sampled.bearing : (sampled.bearing + 180) % 360;
-
-        tr.trail.push(sampled.coords);
-        if (tr.trail.length > 24) tr.trail.shift();
-
-        return {
-          id: tr.id,
-          line: tr.line,
-          group: tr.group,
-          label: tr.label,
-          color: tr.color,
-          dest: tr.dest,
-          nextStop: tr.nextStop,
-          speedMph: tr.speedMph,
-          progress: tr.progress,
-          bearing,
-          coords: sampled.coords,
-          trail: tr.trail.slice(),
-        };
-      });
-
-      onFrame(snapshot);
+        if (now - lastTrail >= 200) {
+          tr.trail.push(samplePolyline(tr.index, tr.progress).coords);
+          if (tr.trail.length > 20) tr.trail.shift();
+        }
+      }
+      if (now - lastTrail >= 200) lastTrail = now;
+      if (now - lastEmit >= 50) { lastEmit = now; emit(); }
     }
-
-    rafId = requestAnimationFrame(step);
+    if (running) rafId = requestAnimationFrame(step);
   }
 
   return {
     start() {
-      if (rafId) return;
-      lastTime = 0;
+      if (running) return;
+      running = true;
+      lastTime = null;
+      lastEmit = -Infinity;
+      lastTrail = -Infinity;
+      emit();
       rafId = requestAnimationFrame(step);
     },
     stop() {
-      if (rafId) {
-        cancelAnimationFrame(rafId);
-        rafId = null;
-      }
+      running = false;
+      if (rafId !== null) cancelAnimationFrame(rafId);
+      rafId = null;
     },
     setPaused(val) {
       paused = Boolean(val);
+      lastTime = null;
+      if (running) emit();
     },
     setSpeedMultiplier(val) {
       multiplier = Math.max(0.25, Math.min(8, Number(val) || 1));
     },
-    getState() {
-      return state;
-    },
+    getState() { return state; },
   };
 }

@@ -10,7 +10,7 @@ export function getCameraPreset(mode, bearing = -20) {
     case CAMERA_MODES.TOP:
       return { pitch: 0, bearing: 0, zoom: 15.2 };
     case CAMERA_MODES.SIDE:
-      return { pitch: 52, bearing, zoom: 15.8 };
+      return { pitch: 52, bearing: (bearing + 90) % 360, zoom: 15.8 };
     case CAMERA_MODES.RIDE:
       return { pitch: 44, bearing, zoom: 15.6 };
     default:
@@ -26,12 +26,12 @@ export function attachGestureRelease(map, onRelease) {
   };
 
   map.on('dragstart', handleUserMove);
-  map.on('wheel', handleUserMove);
-  map.on('touchstart', handleUserMove);
+  map.on('zoomstart', handleUserMove);
+  map.on('rotatestart', handleUserMove);
 
   return () => {
     map.off('dragstart', handleUserMove);
-    map.off('wheel', handleUserMove);
-    map.off('touchstart', handleUserMove);
+    map.off('zoomstart', handleUserMove);
+    map.off('rotatestart', handleUserMove);
   };
 }
