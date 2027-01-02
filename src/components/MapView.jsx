@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Map, NavigationControl } from 'maplibre-gl';
-import MapLibreWorker from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker';
+import { Map, NavigationControl, config } from 'maplibre-gl';
 import { SEPTA_CORRIDORS, INITIAL_TRAINS } from '../data/septaLines';
 
 const BASE_STYLE = {
@@ -21,6 +20,14 @@ function pointAlongCoords(coords, progress = 0) {
   return [x1 + (x2 - x1) * t, y1 + (y2 - y1) * t];
 }
 
+function getWorkerUrl() {
+  try {
+    return new URL('maplibre-gl/dist/maplibre-gl-worker.mjs', import.meta.url).href;
+  } catch {
+    return undefined;
+  }
+}
+
 export default function MapView({ activeFilter, filter = 'ALL', jumpTarget, onSelectTrain }) {
   const effectiveFilter = activeFilter ?? filter;
   const containerRef = useRef(null);
@@ -29,6 +36,11 @@ export default function MapView({ activeFilter, filter = 'ALL', jumpTarget, onSe
 
   useEffect(() => {
     if (!containerRef.current) return undefined;
+
+    const resolvedWorkerUrl = getWorkerUrl();
+    if (resolvedWorkerUrl && config) {
+      config.WORKER_URL = resolvedWorkerUrl;
+    }
 
     let map;
     try {
@@ -39,7 +51,6 @@ export default function MapView({ activeFilter, filter = 'ALL', jumpTarget, onSe
         zoom: 12.2,
         pitch: 0,
         bearing: 0,
-        workerClass: MapLibreWorker,
       });
     } catch (err) {
       setMapError(err?.message || String(err));
