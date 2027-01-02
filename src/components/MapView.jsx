@@ -167,6 +167,16 @@ export default function MapView({
         },
       });
 
+      const corridorGeoJson = {
+        type: 'FeatureCollection',
+        features: SEPTA_CORRIDORS.map((c) => ({
+          type: 'Feature',
+          properties: { id: c.id, group: c.group, color: c.color },
+          geometry: { type: 'LineString', coordinates: c.coordinates },
+        })),
+      };
+      map.getSource('philway-corridors')?.setData(corridorGeoJson);
+
       map.addLayer({
         id: 'philway-corridors-line',
         type: 'line',
