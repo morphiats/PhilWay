@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Map, NavigationControl } from 'maplibre-gl';
 import { SEPTA_CORRIDORS, INITIAL_TRAINS } from '../data/septaLines';
 
@@ -8,23 +8,43 @@ const BASE_STYLE = {
   layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#0b1120' } }],
 };
 
-export default function MapView({ filter = 'ALL', jumpTarget, onSelectTrain }) {
+function pointAlongCoords(coords, progress = 0) {
+  if (!Array.isArray(coords) || coords.length === 0) return [-75.1636, 39.9526];
+  if (coords.length === 1) return coords[0];
+  const clamped = Math.max(0, Math.min(1, progress));
+  const scaled = clamped * (coords.length - 1);
+  const i = Math.min(coords.length - 2, Math.floor(scaled));
+  const t = scaled - i;
+  const [x1, y1] = coords[i];
+  const [x2, y2] = coords[i + 1];
+  return [x1 + (x2 - x1) * t, y1 + (y2 - y1) * t];
+}
+
+export default function MapView({ activeFilter, filter = 'ALL', jumpTarget, onSelectTrain }) {
+  const effectiveFilter = activeFilter ?? filter;
   const containerRef = useRef(null);
   const mapRef = useRef(null);
+  const [mapError, setMapError] = useState(null);
 
   useEffect(() => {
     if (!containerRef.current) return undefined;
 
-    const map = new Map({
-      container: containerRef.current,
-      style: BASE_STYLE,
-      center: [-75.1636, 39.9526],
-      zoom: 12.6,
-      pitch: 0,
-      bearing: 0,
-    });
-    mapRef.current = map;
+    let map;
+    try {
+      map = new Map({
+        container: containerRef.current,
+        style: BASE_STYLE,
+        center: [-75.1636, 39.9526],
+        zoom: 12.2,
+        pitch: 0,
+        bearing: 0,
+      });
+    } catch (err) {
+      setMapError(err?.message || String(err));
+      return undefined;
+    }
 
+    mapRef.current = map;
     map.addControl(new NavigationControl({ showCompass: false }), 'bottom-right');
 
     let seeded = false;
@@ -61,7 +81,7 @@ export default function MapView({ filter = 'ALL', jumpTarget, onSelectTrain }) {
           features: INITIAL_TRAINS.map((t) => ({
             type: 'Feature',
             properties: { id: t.id, group: t.group, color: t.color, label: t.label ?? t.id },
-            geometry: { type: 'Point', coordinates: t.coords ?? t.position ?? [-75.1636, 39.9526] },
+            geometry: { type: 'Point', coordinates: pointAlongCoords(t.coords, t.startProgress) },
           })),
         },
       });
@@ -85,6 +105,10 @@ export default function MapView({ filter = 'ALL', jumpTarget, onSelectTrain }) {
 
     map.on('load', seedLayers);
     map.on('styledata', seedLayers);
+    map.on('error', (e) => {
+      const msg = e?.error?.message || e?.message;
+      if (msg) setMapError(msg);
+    });
 
     return () => {
       map.remove();
@@ -95,15 +119,36 @@ export default function MapView({ filter = 'ALL', jumpTarget, onSelectTrain }) {
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-    const expr = filter === 'ALL' ? null : ['==', ['get', 'group'], filter];
+    const expr = effectiveFilter === 'ALL' ? null : ['==', ['get', 'group'], effectiveFilter];
     if (map.getLayer('philway-corridors-line')) map.setFilter('philway-corridors-line', expr);
     if (map.getLayer('philway-trains-dot')) map.setFilter('philway-trains-dot', expr);
-  }, [filter]);
+  }, [effectiveFilter]);
 
   useEffect(() => {
     if (!jumpTarget || !mapRef.current) return;
     mapRef.current.flyTo({ center: jumpTarget.coords, zoom: jumpTarget.zoom ?? 14, duration: 500 });
   }, [jumpTarget]);
 
-  return <div ref={containerRef} style={{ width: '100%', height: '100%', minHeight: '100vh' }} />;
+  return (
+    <div style={{ position: 'relative', width: '100%', height: '100%', minHeight: '100vh' }}>
+      <div ref={containerRef} style={{ width: '100%', height: '100%' }} />
+      {mapError && (
+        <div
+          style={{
+            position: 'fixed',
+            bottom: 16,
+            left: 16,
+            zIndex: 30,
+            padding: '8px 12px',
+            borderRadius: 8,
+            background: 'rgba(127, 29, 29, 0.92)',
+            color: '#fecaca',
+            fontSize: 12,
+          }}
+        >
+          Map error: {mapError}
+        </div>
+      )}
+    </div>
+  );
 }
