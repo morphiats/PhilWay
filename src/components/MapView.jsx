@@ -327,6 +327,9 @@ export default function MapView({
               }
             }
           }
+          } catch (err) {
+            console.warn('PhilWay frame error:', err);
+          }
         },
       });
 
