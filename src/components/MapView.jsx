@@ -118,7 +118,15 @@ export default function MapView({
     map.on('error', (err) => { console.warn('PhilWay map error:', err?.error?.message || err); });
 
     map.on('load', () => {
-      requestAnimationFrame(() => map.resize());
+      requestAnimationFrame(() => {
+        map.resize();
+        console.log('PhilWay layers:', {
+          corridorsSrc: !!map.getSource('philway-corridors'),
+          corridorsLayer: !!map.getLayer('philway-corridors-line'),
+          trainsSrc: !!map.getSource('philway-trains'),
+          dotsLayer: !!map.getLayer('philway-train-dots'),
+        });
+      });
       const layers = map.getStyle().layers || [];
       const labelLayerId = layers.find((l) => l.type === 'symbol' && l.layout?.['text-field'])?.id;
 
