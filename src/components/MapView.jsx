@@ -58,7 +58,7 @@ function refreshVehicles(map,vehicles,group,route,selectedId) {
     }).flat();
   })));
 }
-export default function MapView(props) {
+function WebGLMap(props) {
   const {vehicles,group,route,selectedId,command,mode,followId}=props;
   const element=useRef(null), mapRef=useRef(null), modelRef=useRef(null), current=useRef(props), last=useRef([]), frame=useRef(null);
   const [state,setState]=useState('loading');
@@ -145,4 +145,17 @@ export default function MapView(props) {
     {state!=='ready'&&<CityCanvas {...props} loading={state==='loading'}/>}
 
   </div>;
+}
+
+// The CPU-backed renderer is the first view. Some compositors report a valid
+// WebGL scene and rendered features while visibly presenting a blank frame.
+// Keep the detailed GPU renderer available with a direct switch back to Canvas.
+export default function MapView(props) {
+  const [enhanced,setEnhanced]=useState(false);
+  return <>
+    {enhanced?<WebGLMap {...props}/>:<div className="map-stage"><CityCanvas {...props} loading={false}/></div>}
+    <div className="view-toggle" style={{position:'absolute',right:17,bottom:44,zIndex:6}}>
+      <button aria-pressed={enhanced} title={enhanced?'Return to the compatibility map':'Try the enhanced GPU city renderer'} onClick={()=>setEnhanced(v=>!v)}>{enhanced?'Standard map':'Enhanced 3D'}</button>
+    </div>
+  </>;
 }
