@@ -116,6 +116,7 @@ export default function MapView({
     });
 
     map.on('load', () => {
+      requestAnimationFrame(() => map.resize());
       const layers = map.getStyle().layers || [];
       const labelLayerId = layers.find((l) => l.type === 'symbol' && l.layout?.['text-field'])?.id;
 
