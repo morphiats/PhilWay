@@ -1,0 +1,5 @@
+Center City starter vector tiles, OpenFreeMap weekly snapshot 2026-12-27, tile z14 x4770–4771 y6205. Data © OpenStreetMap contributors, available under ODbL 1.0 (https://www.openstreetmap.org/copyright); OpenMapTiles schema (https://openmaptiles.org/), tiles from https://openfreemap.org/. These tiles retain only the road, building, water, land-use and place-name layers/attributes needed by PhilWay. They do not contain any Subwaze data, imagery or models. Only two starter tiles are packaged; current tiles are loaded beyond this area from OpenFreeMap.
+
+The bundled Latin glyph range is Noto Sans Regular from OpenFreeMap's font endpoint. Noto Sans is distributed under the SIL Open Font License 1.1; see https://github.com/notofonts/latin-greek-cyrillic/blob/main/OFL.txt. The glyph file enables actual street and station names before a network request succeeds.
+
+The pruned starter vector tile data is distributed under ODbL 1.0 at https://opendatacommons.org/licenses/odbl/1-0/. Original source tile template: https://tiles.openfreemap.org/planet/20261227_080001_pt/{z}/{x}/{y}.pbf. The included update script provides the reproducible pruning method.

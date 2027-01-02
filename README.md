@@ -25,7 +25,7 @@ Both Vite dev and preview serve the same `/api/fleet` handler that Vercel uses. 
 - Live service notices and upcoming predicted Metro/Rail arrivals where the public trip feed and station identifiers match.
 - Vehicle symbols distinguish GPS-reported positions (solid) from positions estimated between usable consecutive stop times (hollow). Rail car count is shown only when provided. Unknown formations are drawn as representative single vehicles.
 - Polling every 20 seconds; client removes positions after 90 seconds without a new response. Stale individual GPS and GTFS records are filtered on the server. No simulation is shown as live.
-- If WebGL or map style initialization fails, the geographic route diagram stays available, without street/building detail.
+- If WebGL initialization fails, the independent Canvas city renderer keeps real available street/building detail, actual transit paths and train selection usable.
 
 ## Data and limitations
 
@@ -33,7 +33,7 @@ Both Vite dev and preview serve the same `/api/fleet` handler that Vercel uses. 
 - SEPTA TrainView and TransitViewAll public endpoints report observed vehicles. Rail TrainView does not include an observation timestamp, so the client shows when the feed was fetched rather than implying measurement time. Metro services without GPS may have no vehicle markers when the trip feed lacks reliable bracketing predictions; no manufactured estimates.
 - SEPTA GTFS realtime feeds provide trip predictions and alerts. Predictions are not schedules or guarantees. Offline or unmatched predictions are not extrapolated; no full door-to-door routing, address search, or trip guarantee.
 - Regional Rail alignment is contextual OpenStreetMap rail geometry rather than verified SEPTA service-specific route paths. Complete bus stops and route paths are not yet included.
-- Map data © OpenStreetMap contributors, OpenFreeMap, OpenMapTiles. MapLibre GL JS worker is bundled via Vite. City map style and UI are original.
+- Map data © OpenStreetMap contributors, OpenFreeMap, OpenMapTiles. MapLibre GL JS uses its bundled worker. City map style and UI are original.
 - Older simulation modules remain for existing tests, but the default application does not use them.
 
 ## Next milestones
@@ -41,3 +41,13 @@ Both Vite dev and preview serve the same `/api/fleet` handler that Vercel uses. 
 1. Expand Regional Rail station-arrival coverage and service-specific rail paths.
 2. Improve tracking estimates as additional trustworthy feed data becomes available.
 3. Add route-aware journey planning, saved commutes and accessibility details.
+
+## Cinematic city explorer (2.1)
+
+- The stronger original PhilWay design prioritizes a large interactive map, compact network dock, and vehicle inspector. No competitor UI, code, artwork, map data or train assets were reused.
+- MapLibre 5.24.2 is pinned to the established bundled-worker renderer rather than the previous v6 module-worker configuration. Two locally hosted OpenFreeMap starter tiles and a Latin glyph range cover the central downtown area; other tiles load directly from OpenFreeMap, with a cached Philadelphia-only same-origin fallback endpoint at `/api/map-tile`.
+- If the interactive WebGL map does not render, the independent Canvas city renderer uses actual OpenStreetMap building footprints and street geometry, and retains pan, zoom, vehicle selection and ride follow controls. Without network tile access, geographic detail is limited to the bundled Center City coverage.
+- Original illustrative SEPTA-lettered 3D train vehicles include body panels, windows, route accents, head/tail lights and readable side/roof markings. Train count is shown only when provided by SEPTA. Ride view frames the full known consist and reduces building heights for visibility; underground positions are surface projections, not literal tunnel geometry.
+- The city's geographic data is © OpenStreetMap contributors (ODbL), OpenFreeMap and OpenMapTiles. See `public/maps/README.md` for source snapshot and font information. The SEPTA name identifies the transit provider; PhilWay is independent and does not claim official affiliation.
+- Rebuild the two local city tiles with `node scripts/update-city-tiles.mjs` and update their source attribution date.
+- No production release should be considered verified until the Vercel deployment has been opened successfully; local tests cover both renderer availability and degraded/offline geography, not every Safari device.
