@@ -115,6 +115,8 @@ export default function MapView({
       onReleaseFollow?.();
     });
 
+    map.on('error', (err) => { console.warn('PhilWay map error:', err?.error?.message || err); });
+
     map.on('load', () => {
       requestAnimationFrame(() => map.resize());
       const layers = map.getStyle().layers || [];
