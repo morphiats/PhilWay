@@ -1,173 +1,104 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
-import { ArrowUpRight, Compass, Layers, Map as MapIcon, MapPin, Pause, Play, Route, TrainFront, X, Crosshair, Navigation } from 'lucide-react';
-import MapView from './components/MapView';
-import { CAMERA_MODES } from './lib/cameraRig';
-import { INITIAL_TRAINS, SEPTA_CORRIDORS, STATIONS } from './data/septaLines';
-import { createSimEngine, initialSnapshot } from './lib/simEngine';
+import { useEffect, useMemo, useState } from 'react';
+import { Activity, ArrowUpRight, Bell, ChevronDown, ChevronRight, Crosshair, Layers, MapPin, Minus, Plus, Radio, Search, TrainFront, X } from 'lucide-react';
+import MapView from './components/MapView.jsx';
+import { GROUPS, ROUTES, STATIONS, STATION_BY_ID, ROUTE_BY_ID, visibleVehicle } from './data/network.js';
 
-const CAMERA_OPTIONS = [
-  { id: CAMERA_MODES.RIDE, label: 'Ride' },
-  { id: CAMERA_MODES.TOP, label: 'Top' },
-  { id: CAMERA_MODES.SIDE, label: 'Side' },
-  { id: CAMERA_MODES.FREE, label: 'Free' },
-];
-
-export default function App() {
-  const [snapshot, setSnapshot] = useState(() => initialSnapshot(INITIAL_TRAINS));
-  const [filter, setFilter] = useState('ALL');
-  const [selectedId, setSelectedId] = useState(null);
-  const [followId, setFollowId] = useState(null);
-  const [cameraMode, setCameraMode] = useState(CAMERA_MODES.FREE);
-  const [speed, setSpeed] = useState(1);
-  const [paused, setPaused] = useState(false);
-  const [jumpTarget, setJumpTarget] = useState(null);
-  const [renderer, setRenderer] = useState('map');
-  const [mapStatus, setMapStatus] = useState('loading');
-  const engine = useRef(null);
-  const mapPanel = useRef(null);
-
-  useEffect(() => {
-    const sim = createSimEngine({ trains: INITIAL_TRAINS, onFrame: setSnapshot });
-    engine.current = sim;
-    sim.start();
-    return () => { sim.stop(); engine.current = null; };
-  }, []);
-  useEffect(() => { engine.current?.setPaused(paused); }, [paused]);
-  useEffect(() => { engine.current?.setSpeedMultiplier(speed); }, [speed]);
-
-  const releaseFollow = useCallback(() => {
-    setFollowId(null); setCameraMode(CAMERA_MODES.FREE);
-  }, []);
-  const selectTrain = useCallback((id) => {
-    setSelectedId(id); setJumpTarget(null); releaseFollow();
-    if (window.matchMedia('(max-width: 760px)').matches && mapPanel.current?.getBoundingClientRect().bottom < 100) {
-      mapPanel.current.scrollIntoView({ block: 'start' });
+const EMPTY = { vehicles:[], arrivals:[], alerts:[], feeds:{}, fetchedAt:null };
+const fmtTime = ms => new Intl.DateTimeFormat('en-US',{hour:'numeric',minute:'2-digit',timeZone:'America/New_York'}).format(ms);
+const eta = (ms, now) => Math.max(0,Math.ceil((ms-now)/60000));
+const feedOk = f => f==='ok';
+function useFleet() {
+  const [data,setData] = useState(EMPTY), [error,setError] = useState(null), [loading,setLoading] = useState(true), [now,setNow]=useState(() => Date.now());
+  useEffect(()=>{
+    let active=true, controller, busy=false;
+    async function poll() {
+      if(busy)return; busy=true; controller=new AbortController();
+      try {
+        const res=await fetch('/api/fleet',{signal:controller.signal,cache:'no-store'});
+        if(!res.ok)throw Error('SEPTA data temporarily unavailable');
+        const result=await res.json();
+        if(active){setData(result);setError(null)}
+      }catch(e){if(active&&e.name!=='AbortError')setError(e.message)}
+      finally{busy=false;if(active)setLoading(false)}
     }
-  }, [releaseFollow]);
-  const closeTrain = () => { setSelectedId(null); releaseFollow(); };
-  const changeFilter = (group) => {
-    setFilter(group);
-    if (selectedId && group !== 'ALL' && snapshot.find((t) => t.id === selectedId)?.group !== group) closeTrain();
-  };
-  const jump = (station) => {
-    releaseFollow(); setSelectedId(null); setJumpTarget({ ...station });
-  };
-  const chooseMode = (mode) => {
-    setJumpTarget(null); setCameraMode(mode);
-    setFollowId(mode === CAMERA_MODES.FREE ? null : selectedId);
-  };
-  const changeRenderer = (next) => {
-    if (next === renderer) return;
-    if (next !== 'map') releaseFollow();
-    setMapStatus(next === 'map' ? 'loading' : 'diagram');
-    setRenderer(next);
-  };
-  const visible = snapshot.filter((t) => filter === 'ALL' || t.group === filter);
-  const selected = snapshot.find((t) => t.id === selectedId);
-  const currentRoute = SEPTA_CORRIDORS.find((route) => route.group === filter);
-  const currentStation = STATIONS.find((station) => station.id === jumpTarget?.id);
-  const mapReady = renderer === 'map' && mapStatus === 'ready';
-
-  return (
-    <div className="pw-shell">
-      <header className="pw-header">
-        <a className="pw-brand" href="/" aria-label="PhilWay home">
-          <span className="pw-logo" aria-hidden="true"><Route size={23} strokeWidth={2.8} /></span>
-          <span className="pw-wordmark">phil<span>way.</span></span>
-        </a>
-        <div className="pw-header-title">Philadelphia <span>/</span> In motion</div>
-        <div className="pw-header-actions">
-          <span className="pw-status"><span className={'pw-status-dot' + (paused ? ' paused' : '')} />{paused ? 'Simulation paused' : 'Simulation mode'}</span>
-          <a className="pw-external" href="https://www.septa.org/" target="_blank" rel="noreferrer">SEPTA <ArrowUpRight size={14} /></a>
+    poll();const timer=setInterval(poll,20000), ticker=setInterval(()=>setNow(Date.now()),1000);
+    return()=>{active=false;controller?.abort();clearInterval(timer);clearInterval(ticker)};
+  },[]);
+  return {data,error,loading,now};
+}
+function RouteTag({id,color}) {
+  return <span className="route-tag" style={{'--route':color||ROUTE_BY_ID[id]?.color||'#cdb4f3'}}>{id}</span>;
+}
+export default function App() {
+  const {data,error,loading,now}=useFleet();
+  const [group,setGroup]=useState('all'),[route,setRoute]=useState(null),[selected,setSelected]=useState(null),[stationId,setStationId]=useState(null),[follow,setFollow]=useState(null);
+  const [mode,setMode]=useState('3d'),[command,setCommand]=useState(null),[query,setQuery]=useState(''),[searchOpen,setSearchOpen]=useState(false),[tab,setTab]=useState('network'),[mobileOpen,setMobileOpen]=useState(true);
+  const age = data.fetchedAt ? Math.max(0,Math.floor((now-data.fetchedAt)/1000)):null;
+  const stale=age!==null&&age>90;
+  const vehicles=useMemo(()=>stale?[]:data.vehicles,[stale,data.vehicles]);
+  const service=data.feeds;
+  const visible=vehicles.filter(v=>visibleVehicle(v,group,route));
+  const estimated=visible.filter(v=>v.positionKind==='estimated').length;
+  const reported=visible.length-estimated;
+  const focused=vehicles.find(v=>v.id===selected), station=STATION_BY_ID[stationId];
+  const arrivals=station&&!stale?data.arrivals.filter(a=>a.stationId===stationId&&a.at>=now-30000).slice(0,10):[];
+  const railLive=feedOk(service.rail), gpsLive=feedOk(service.gps), predLive=feedOk(service.predictions);
+  const live= !stale && !error && (railLive||gpsLive||predLive);
+  const alertList=stale?[]:data.alerts;
+  const counts=useMemo(()=>Object.fromEntries(GROUPS.map(g=>[g.id,vehicles.filter(v=>v.group===g.id).length])),[vehicles]);
+  const results=useMemo(()=>{
+    const q=query.trim().toLowerCase();if(!q)return [];
+    const matches=(...v)=>v.some(s=>String(s??'').toLowerCase().includes(q));
+    return [
+      ...ROUTES.filter(r=>matches(r.id,r.name)).slice(0,4).map(r=>({type:'route',id:r.id,name:r.name,subtitle:r.id+' · '+r.group})),
+      ...STATIONS.filter(s=>matches(s.name,s.routes.join(' '))).sort((a,b)=>Number(!a.name.toLowerCase().startsWith(q))-Number(!b.name.toLowerCase().startsWith(q))).slice(0,8).map(s=>({type:'station',id:s.id,name:s.name,subtitle:s.routes.join(' · ')||'Regional Rail'})),
+      ...vehicles.filter(v=>matches(v.label,v.route,v.destination)).slice(0,4).map(v=>({type:'vehicle',id:v.id,name:v.route+' · '+v.label,subtitle:v.destination||'Vehicle'})),
+    ].slice(0,12);
+  },[query,vehicles]);
+  function jump(type,coords,delta){setCommand({type,coords,delta,nonce:Date.now()})}
+  function chooseGroup(g){setGroup(g);setRoute(null);setFollow(null)}
+  function chooseRoute(id){const r=ROUTE_BY_ID[id];setGroup(r.group);setRoute(id);setSelected(null);setStationId(null);setTab('network');setFollow(null);jump('city')}
+  function chooseStation(id){const s=STATION_BY_ID[id];if(!s)return;setStationId(id);setSelected(null);setFollow(null);if(!s.groups.includes(group)&&group!=='all')setGroup(s.groups[0]);if(route&&!s.routes.includes(route))setRoute(null);setTab('arrivals');setMobileOpen(true);jump('station',s.coords)}
+  function chooseVehicle(id){const v=vehicles.find(v=>v.id===id);if(!v)return;setSelected(id);setStationId(null);setFollow(null);if(!visibleVehicle(v,group,route)){setGroup(v.group);setRoute(null)}setMobileOpen(true);jump('vehicle',v.coords)}
+  function pick(result){if(result.type==='station')chooseStation(result.id);else if(result.type==='route')chooseRoute(result.id);else chooseVehicle(result.id);setSearchOpen(false);setQuery('')}
+  const status=loading?'Connecting':stale?'Data stale':error?'Connection interrupted':live?'Live data':'Feeds unavailable';
+  return <div className="app-shell">
+    <header className="topbar">
+      <a className="brand" href="/" aria-label="PhilWay home"><span className="brand-mark"><i/><i/><i/></span><span>Phil<span className="brand-accent">Way</span><small>PHILADELPHIA TRANSIT</small></span></a>
+      <div className="search-wrap"><form className="searchbox" onSubmit={e=>{e.preventDefault();if(results.length)pick(results[0])}}><Search size={19}/><input aria-label="Search stations, lines, trains" placeholder="Find a station, line or train" value={query} onFocus={()=>setSearchOpen(true)} onChange={e=>{setQuery(e.target.value);setSearchOpen(true)}} onKeyDown={e=>{if(e.key==='Escape')setSearchOpen(false)}}/>{query&&<button type="button" aria-label="Clear search" onClick={()=>{setQuery('');setSearchOpen(false)}}><X size={16}/></button>}</form>
+        {searchOpen&&query.trim()&&<div className="search-results">{results.length?results.map(r=><button key={r.type+r.id} onClick={()=>pick(r)}>{r.type==='station'?<MapPin size={16}/>:<TrainFront size={16}/>}<span>{r.name}<small>{r.subtitle}</small></span><ChevronRight size={14}/></button>):<p>No matching stations, routes or vehicles.</p>}</div>}
+      </div>
+      <div className="top-status"><span className={'status-dot '+(live?'ok':'warning')}/><div><strong>{status}</strong><small>{loading?'Contacting SEPTA':age===null?'No update yet':age<5?'Updated just now':'Updated '+age+'s ago'}</small></div></div>
+      <a className="external" href="https://www.septa.org/" target="_blank" rel="noreferrer">SEPTA <ArrowUpRight size={13}/></a>
+    </header>
+    <main className="workbench">
+      <MapView {...{vehicles,group,route,selectedId:selected,command,mode,followId:follow,onVehicle:chooseVehicle,onStation:chooseStation,onReleaseFollow:()=>setFollow(null)}}/>
+      <aside className={'sidebar '+(mobileOpen?'expanded':'collapsed')}>
+        <div className="side-heading"><div><span className="eyebrow">SYSTEM OVERVIEW</span><h1>On the move<span>.</span></h1></div><button className="mobile-collapse" onClick={()=>setMobileOpen(v=>!v)} aria-label="Toggle overview"><ChevronDown size={20}/></button></div>
+        <div className="fleet-total"><div className="total-number">{loading?'—':visible.length}<span> vehicles on map</span></div><div className="fleet-metrics"><span><i className="gps-dot"/>{reported} reported</span><span><i className="estimate-dot"/>{estimated} estimated</span></div>{(error||stale)&&<p className="data-warning">{stale?'Last update expired. Positions hidden.':'Refresh interrupted; reconnecting.'}</p>}</div>
+        <div className="tabs" role="tablist" aria-label="Transit information"><button role="tab" aria-selected={tab==='network'} onClick={()=>setTab('network')}><Layers size={15}/> Network</button><button role="tab" aria-selected={tab==='arrivals'} onClick={()=>setTab('arrivals')}><Radio size={15}/> Arrivals</button><button role="tab" aria-selected={tab==='alerts'} onClick={()=>setTab('alerts')}><Bell size={15}/> Alerts {alertList.length>0&&<span className="alert-badge">{alertList.length}</span>}</button></div>
+        <div className="sidebar-scroll">
+        {tab==='network'&&<>
+          <div className="section-label">SHOW ON MAP</div>
+          <button className={'group-row '+(group==='all'?'active':'')} onClick={()=>chooseGroup('all')}><span className="group-indicator all-indicator"/><strong>All rail & trolley</strong><span>{counts.metro+counts.trolley+counts.rail}</span><ChevronRight size={14}/></button>
+          {GROUPS.map(g=><button key={g.id} className={'group-row '+(group===g.id?'active':'')} onClick={()=>chooseGroup(g.id)}><span className="group-indicator" style={{background:g.color}}/><strong>{g.name}</strong><span>{counts[g.id]}</span><ChevronRight size={14}/></button>)}
+          <div className="section-label routes-head">METRO & TROLLEY LINES {route&&<button className="text-button" onClick={()=>setRoute(null)}>Clear line</button>}</div>
+          {ROUTES.filter(r=>group==='all'||group==='rail'||group==='bus'||r.group===group).map(r=><button key={r.id} className={'line-row '+(route===r.id?'active':'')} onClick={()=>chooseRoute(r.id)}><RouteTag id={r.id}/><span>{r.name}</span><small>{vehicles.filter(v=>v.route===r.id).length}</small></button>)}
+          <div className="feed-note"><Activity size={14}/> Underground positions appear only when supported by usable stop predictions. Bus locations are shown separately.</div>
+        </>}
+        {tab==='arrivals'&&<div className="arrival-panel">
+          <div className="section-label">STATION ARRIVALS</div>
+          {station?<><h2>{station.name}</h2><div className="station-route-tags">{station.routes.map(id=><RouteTag id={id} key={id}/>)}</div>{arrivals.length?arrivals.map(a=><div className="arrival-row" key={a.tripId}><RouteTag id={a.route}/><div><strong>{a.destination||'Scheduled trip'}</strong><small>{fmtTime(a.at)} · reported prediction</small></div><b>{eta(a.at,now)===0?'Due':eta(a.at,now)+'m'}</b></div>):<p className="empty-state">No upcoming predictions are available for this station. Check the official SEPTA schedule before traveling.</p>}<button className="secondary-button" onClick={()=>{setStationId(null);setQuery('');document.querySelector('.searchbox input')?.focus()}}>Search another station</button></>:<><p className="empty-state">Select a station on the map or search by name for upcoming departures.</p>{STATIONS.filter(s=>/30th Street Station|Suburban Station|Jefferson Station|City Hall|Temple University/.test(s.name)).slice(0,7).map(s=><button className="line-row" key={s.id} onClick={()=>chooseStation(s.id)}><MapPin size={16}/><span>{s.name}</span><ChevronRight size={14}/></button>)}</>}
+        </div>}
+        {tab==='alerts'&&<><div className="section-label">SERVICE NOTICES</div>{alertList.length?alertList.map(a=><details className="alert-card" key={a.id}><summary><Bell size={16}/><span>{a.title}<small>{a.routes.join(' · ')||a.scope}</small></span><ChevronDown size={15}/></summary><p>{a.description||'See SEPTA for details.'}</p></details>):<p className="empty-state">{feedOk(service.alerts)&&feedOk(service.railAlerts)&&!stale?'No active notices returned by the feeds.':'Service notices are unavailable or incomplete.'}</p>}<a className="secondary-button" href="https://www.septa.org/alerts/" target="_blank" rel="noreferrer">Official service alerts <ArrowUpRight size={14}/></a></>}
         </div>
-      </header>
-
-      <main className="pw-workspace">
-        <aside className="pw-sidebar" aria-label="Transit controls">
-          <div className="pw-sidebar-intro">
-            <div className="pw-kicker">The Pulse <span>•</span> Philadelphia</div>
-            <h1>Mind the<br /> <em>jawn.</em></h1>
-            <p>Follow the city, one train at a time.</p>
-          </div>
-
-          <section className="pw-section">
-            <div className="pw-section-heading"><h2>Network</h2><span>{SEPTA_CORRIDORS.length} demo corridors</span></div>
-            <button className={'pw-route-card all' + (filter === 'ALL' ? ' active' : '')} onClick={() => changeFilter('ALL')} aria-pressed={filter === 'ALL'}>
-              <span className="pw-route-icon"><Layers size={17} /></span>
-              <span className="pw-route-name"><strong>All lines</strong><small>Central Philadelphia</small></span>
-              <span className="pw-count">{snapshot.length}</span>
-            </button>
-            {SEPTA_CORRIDORS.map((route) => <button key={route.id} className={'pw-route-card' + (filter === route.group ? ' active' : '')}
-              style={{ '--line-color': route.color }} onClick={() => changeFilter(route.group)} aria-pressed={filter === route.group}>
-              <span className="pw-line-code">{route.id === 'RAIL' ? 'RR' : route.id}</span>
-              <span className="pw-route-name"><strong>{route.label}</strong><small>{route.id === 'RAIL' ? 'Center City corridor' : 'Metro demo corridor'}</small></span>
-              <span className="pw-count">{snapshot.filter((t) => t.group === route.group).length}</span>
-            </button>)}
-          </section>
-
-          <section className="pw-section pw-vehicles">
-            <div className="pw-section-heading"><h2>On the move</h2><span>{visible.length} vehicles</span></div>
-            {visible.map((train) => <button key={train.id} className={'pw-train-row' + (selectedId === train.id ? ' active' : '')} onClick={() => selectTrain(train.id)} aria-pressed={selectedId === train.id}>
-              <span className="pw-train-icon" style={{ color: train.color }}><TrainFront size={18} /></span>
-              <span className="pw-train-name"><strong>{train.label}</strong><small>Toward {train.dest}</small></span>
-              <span className="pw-train-speed">{paused ? 'Paused' : train.speedMph + ' mph'}</span>
-            </button>)}
-          </section>
-
-          <footer className="pw-disclaimer">Not live arrivals. Train IDs, speeds and simplified routes are simulated, not official SEPTA information.</footer>
-        </aside>
-
-        <section ref={mapPanel} className="pw-map-panel" aria-label="Transit network map">
-          <MapView snapshot={snapshot} filter={filter} selectedId={selectedId}
-            followId={followId} cameraMode={cameraMode} jumpTarget={jumpTarget}
-            renderer={renderer} status={mapStatus} onSelectTrain={selectTrain} onReleaseFollow={releaseFollow} onStatus={setMapStatus} />
-
-          <div className="pw-map-toolbar">
-            <div className="pw-map-location">
-              <Compass size={20} />
-              <div><strong>{currentStation?.label ?? currentRoute?.label ?? 'Philadelphia'}</strong>
-                <small>{mapReady ? 'Street map' : 'Diagram'} · {visible.length} trains</small></div>
-            </div>
-            <div className="pw-view-toggle" aria-label="Map view">
-              <button aria-pressed={renderer === 'map'} onClick={() => changeRenderer('map')}><MapIcon size={15} /> <span>Map</span></button>
-              <button aria-pressed={renderer === 'diagram'} onClick={() => changeRenderer('diagram')}><Route size={15} /> <span>Diagram</span></button>
-            </div>
-          </div>
-
-          <div className="pw-station-strip">
-            <button className={!jumpTarget || jumpTarget.id === 'overview' ? 'active' : ''} onClick={() => jump({ id: 'overview' })}><Crosshair size={15} /> Overview</button>
-            {STATIONS.map((st) => <button key={st.id} className={jumpTarget?.id === st.id ? 'active' : ''} onClick={() => jump(st)}><MapPin size={14} /> {st.label}</button>)}
-          </div>
-
-          {selected && <section className="pw-vehicle-card" aria-label="Selected train">
-            <div className="pw-detail-top">
-              <span className="pw-detail-icon" style={{ color: selected.color }}><TrainFront size={23} /></span>
-              <div className="pw-detail-title"><span className="pw-kicker">Demo vehicle</span><h2>{selected.label}</h2></div>
-              <button className="pw-icon-btn" aria-label="Close train details" onClick={closeTrain}><X size={19} /></button>
-            </div>
-            <div className="pw-destination"><Navigation size={15} /> Toward {selected.dest}</div>
-            <div className="pw-detail-stats">
-              <div><small>Next checkpoint</small><strong>{selected.nextStop ?? '—'}</strong></div>
-              <div><small>Simulated speed</small><strong>{paused ? 'Paused' : selected.speedMph + ' mph'}</strong></div>
-            </div>
-            {mapReady ? <div className="pw-camera-controls" aria-label="Camera mode">
-              {CAMERA_OPTIONS.map((mode) => <button key={mode.id} onClick={() => chooseMode(mode.id)}
-                aria-pressed={cameraMode === mode.id && (mode.id === CAMERA_MODES.FREE || followId === selected.id)}>{mode.label}</button>)}
-            </div> : <p className="pw-camera-hint">Ride-along camera is available when the street map is ready.</p>}
-          </section>}
-
-          <div className="pw-playback">
-            <button className="pw-play-btn" aria-label={paused ? 'Resume simulation' : 'Pause simulation'} onClick={() => setPaused((p) => !p)}>
-              {paused ? <Play size={18} fill="currentColor" /> : <Pause size={18} fill="currentColor" />}
-            </button>
-            <div className="pw-playback-title"><strong>Demo playback</strong><small>{paused ? 'Paused' : 'Rolling through Philly'}</small></div>
-            <div className="pw-speed-options" aria-label="Simulation speed">
-              {[1, 2, 4].map((value) => <button key={value} aria-pressed={speed === value} onClick={() => setSpeed(value)}>{value}×</button>)}
-            </div>
-          </div>
-          <div className="pw-map-footnote">Approximate route geometry</div>
-        </section>
-      </main>
-    </div>
-  );
+        <div className="side-footer"><span><i className="status-dot ok"/> GPS</span><span><i className="estimate-dot"/> Estimated</span><span className="feed-cycle">20s refresh</span></div>
+      </aside>
+      <div className="map-toolbar"><div className="view-toggle"><button className={mode==='2d'?'active':''} onClick={()=>setMode('2d')}>2D</button><button className={mode==='3d'?'active':''} onClick={()=>setMode('3d')}>3D</button></div><div className="area-toggle"><button onClick={()=>{setFollow(null);setMode('3d');jump('city')}}>City</button><button onClick={()=>{setFollow(null);setMode('2d');jump('region')}}>Region</button></div></div>
+      <div className="map-controls"><button aria-label="Zoom in" onClick={()=>jump('zoom',null,1)}><Plus size={20}/></button><button aria-label="Zoom out" onClick={()=>jump('zoom',null,-1)}><Minus size={20}/></button><button aria-label="Center Philadelphia" onClick={()=>{setFollow(null);jump('city')}}><Crosshair size={20}/></button></div>
+      {focused&&<section className="vehicle-card"><div className="vehicle-card-head"><RouteTag id={focused.route} color={focused.color}/><span className="position-label">{focused.positionKind==='reported'?'GPS reported':'Estimated from stop times'}</span><button aria-label="Close vehicle" onClick={()=>{setSelected(null);setFollow(null)}}><X size={18}/></button></div><h2>{focused.destination||focused.route}</h2><p>{focused.group==='rail'?'Train':'Vehicle'} {focused.label} {focused.carCount? '· '+focused.carCount+' car'+(focused.carCount>1?'s':''):''}</p><div className="vehicle-fields"><div><small>NEXT STOP</small><strong>{focused.nextStop||'Not reported'}</strong></div><div><small>STATUS</small><strong>{focused.delayMinutes===null?'Unknown':focused.delayMinutes===0?'On time':Math.abs(focused.delayMinutes)+'m '+(focused.delayMinutes>0?'late':'early')}</strong></div></div><button className={'follow-button '+(follow===focused.id?'following':'')} onClick={()=>{if(follow===focused.id)setFollow(null);else{setFollow(focused.id);jump('vehicle',focused.coords)}}}><Crosshair size={15}/>{follow===focused.id?'Stop following':'Follow vehicle'}</button></section>}
+      <div className="map-credit">Independent project · SEPTA data · <a target="_blank" rel="noreferrer" href="https://www.openstreetmap.org/copyright">© OpenStreetMap</a> · OpenFreeMap</div>
+      <div className="map-caption"><span className="caption-mark"><TrainFront size={17}/></span><div><strong>Philadelphia, PA</strong><small>{live?'Live network':'Network map'} · Eastern time</small></div></div>
+    </main>
+  </div>;
 }

@@ -1,10 +1,10 @@
-# PhilWay — Philadelphia in Motion
+# PhilWay — Philadelphia in motion
 
-A dark, map-first Philadelphia transit exploration experience. This iteration is a demonstration, **not a live trip planner or an official SEPTA service**.
+An independent, map-first transit explorer using a dark city map, SEPTA public feeds and official route paths. Not affiliated with SEPTA; not a guaranteed trip planner.
 
 ## Run locally
 
-Use Node.js 22.12+ (or Node.js 24) and npm.
+Node.js 22.12+ (or 24), npm, and internet access to SEPTA and OpenFreeMap are required.
 
 ```sh
 npm ci
@@ -15,29 +15,29 @@ npm run build
 npm run preview
 ```
 
+Both Vite dev and preview serve the same `/api/fleet` handler that Vercel uses. A preview deployment can be made using `vercel deploy` from the feature branch; no environment variables or paid map key are required.
+
 ## Explore
 
-- Filter the three simplified demo corridors and select any of the six simulated vehicles.
-- Choose Map for the OpenFreeMap street basemap or Diagram for the built-in canvas view. If map initialization fails or times out, the diagram remains interactive.
-- Select a station to focus the street map or highlight the station in the diagram. Overview resets the geographic view.
-- On the street map, select a vehicle and choose Ride, Top, Side or Free. Dragging or zooming manually releases the follow camera.
-- Pause and resume movement or adjust playback speed. These settings affect only the simulation.
+- Dark vector city basemap, terrain-level building extrusions, actual Metro/trolley route geometry, street/station labels, city/region and 2D/3D views.
+- Search route names, Metro and Regional Rail stations, and reported vehicles; select a vehicle for its reported next stop and follow mode.
+- System filters for Metro, trolley, Regional Rail and buses; buses are excluded from the default rail-focused view.
+- Live service notices and upcoming predicted Metro/Rail arrivals where the public trip feed and station identifiers match.
+- Vehicle symbols distinguish GPS-reported positions (solid) from positions estimated between usable consecutive stop times (hollow). Rail car count is shown only when provided. Unknown formations are drawn as representative single vehicles.
+- Polling every 20 seconds; client removes positions after 90 seconds without a new response. Stale individual GPS and GTFS records are filtered on the server. No simulation is shown as live.
+- If WebGL or map style initialization fails, the geographic route diagram stays available, without street/building detail.
 
-## Architecture and known limits
+## Data and limitations
 
-- React / Vite: responsive interface and playback controls.
-- MapLibre GL JS 6: pitched street map, colored route layers, extruded demo vehicles, and an optional building layer. The worker is bundled by Vite and explicitly registered with MapLibre.
-- Canvas network diagram: a dependency-free fallback; simplified geographic layout, no basemap or camera fly-through.
-- The simulation engine owns position and movement independently of map rendering.
-- `api/septa.js` is the existing Vercel SEPTA proxy. It is **not yet connected to the vehicle visualization**. Do not interpret demo vehicle numbers, speeds, checkpoint labels, paths or arrival information as actual SEPTA observations.
-- The current corridor coordinates are approximate, limited to central Philadelphia and are not authoritative track geometry. Replace with validated GTFS route shapes and real-time fleet data before representing the map as live.
-- The geographic map requires WebGL 2 and access to OpenFreeMap's style and tiles. The diagram works without either.
+- [SEPTA public API documentation](https://app.septa.org/) and [SEPTA Metro API](https://www3.septa.org/api/v2/): official route KML paths and stop lists (13 Metro services; refresh using `python scripts/update-metro-network.py`) and Regional Rail station locations sampled across the region. Station coverage is not guaranteed complete.
+- SEPTA TrainView and TransitViewAll public endpoints report observed vehicles. Rail TrainView does not include an observation timestamp, so the client shows when the feed was fetched rather than implying measurement time. Metro services without GPS may have no vehicle markers when the trip feed lacks reliable bracketing predictions; no manufactured estimates.
+- SEPTA GTFS realtime feeds provide trip predictions and alerts. Predictions are not schedules or guarantees. Offline or unmatched predictions are not extrapolated; no full door-to-door routing, address search, or trip guarantee.
+- Regional Rail alignment is contextual OpenStreetMap rail geometry rather than verified SEPTA service-specific route paths. Complete bus stops and route paths are not yet included.
+- Map data © OpenStreetMap contributors, OpenFreeMap, OpenMapTiles. MapLibre GL JS worker is bundled via Vite. City map style and UI are original.
+- Older simulation modules remain for existing tests, but the default application does not use them.
 
 ## Next milestones
 
-1. Normalize and validate real SEPTA feeds and official route geometries.
-2. Implement polling, timestamps, freshness, position interpolation and explicit unavailable/stale states.
-3. Expand the network and add arrival boards and service advisories.
-4. Validate map performance and accessibility on mobile devices.
-
-Map data/tiles: see the street map attribution. PhilWay is an independent project.
+1. Expand Regional Rail station-arrival coverage and service-specific rail paths.
+2. Improve tracking estimates as additional trustworthy feed data becomes available.
+3. Add route-aware journey planning, saved commutes and accessibility details.
