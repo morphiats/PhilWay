@@ -51,3 +51,9 @@ Both Vite dev and preview serve the same `/api/fleet` handler that Vercel uses. 
 - The city's geographic data is © OpenStreetMap contributors (ODbL), OpenFreeMap and OpenMapTiles. See `public/maps/README.md` for source snapshot and font information. The SEPTA name identifies the transit provider; PhilWay is independent and does not claim official affiliation.
 - Rebuild the two local city tiles with `node scripts/update-city-tiles.mjs` and update their source attribution date.
 - No production release should be considered verified until the Vercel deployment has been opened successfully; local tests cover both renderer availability and degraded/offline geography, not every Safari device.
+
+## Live-first cinematic rides
+
+The opening experience now chooses a reported train from the actual SEPTA feed near Center City and opens a close-up following view. Explore map returns to the network overview; Next train switches to another available vehicle. No simulated vehicle is shown when the live feed is empty. Positions animate only between received points, not beyond them.
+
+The default Canvas renderer includes illustrative original SEPTA-lettered silver cars with blue/red stripes, roof equipment, cab windows, doors and lights. At close range the renderer aligns Regional Rail artwork to nearby real OpenStreetMap rail centerlines when available, while preserving the source coordinate for feed data and overview markers. Nearby building cutaways and reduced heights expose train views without pretending that underground and station-covered tracks are literal surface geometry. Equipment artwork, track alignment, and unreported formations are illustrative rather than certified rolling-stock or track-level data.

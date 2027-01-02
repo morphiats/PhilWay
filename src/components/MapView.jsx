@@ -27,15 +27,17 @@ function attachLayers(map) {
   add('pw-stations','circle','stations',{'circle-radius':['interpolate',['linear'],['zoom'],9,2,15,3,18,4],'circle-color':'#18262f','circle-stroke-color':['get','color'],'circle-stroke-width':1.5});
   add('pw-station-names','symbol','stations',{'text-color':'#d4dddf','text-halo-color':'#111a21','text-halo-width':1.5},{minzoom:13.7,layout:{'text-field':['get','name'],'text-font':['Noto Sans Regular'],'text-size':['interpolate',['linear'],['zoom'],14,11,18,14],'text-offset':[0,1.25],'text-anchor':'top','text-max-width':12}});
   add('pw-cars','fill-extrusion','cars',{'fill-extrusion-color':['get','color'],'fill-extrusion-height':['get','height'],'fill-extrusion-base':['get','base'],'fill-extrusion-opacity':1},{minzoom:15});
-  add('pw-vehicle-glow','circle','vehicles',{'circle-color':['get','color'],'circle-radius':['interpolate',['linear'],['zoom'],13,['case',['get','selected'],15,9],17,0],'circle-opacity':.23});
-  add('pw-vehicles','circle','vehicles',{'circle-radius':['interpolate',['linear'],['zoom'],13,['case',['get','selected'],7,4.5],17,0],'circle-color':['case',['get','estimated'],'#13232e',['get','color']],'circle-stroke-color':['get','color'],'circle-stroke-width':['interpolate',['linear'],['zoom'],15,2,17,0]});
+  add('pw-vehicle-glow','circle','vehicles',{'circle-color':['get','color'],'circle-radius':['interpolate',['linear'],['zoom'],13,['case',['get','selected'],19,15],16.7,0],'circle-opacity':.23});
+  add('pw-vehicles','circle','vehicles',{'circle-radius':['interpolate',['linear'],['zoom'],13,['case',['get','selected'],13,10],16.7,0],'circle-color':['case',['get','estimated'],'#13232e',['get','color']],'circle-stroke-color':['get','color'],'circle-stroke-width':['interpolate',['linear'],['zoom'],15,2,16.7,0]});
+  const c=document.createElement('canvas');c.width=24;c.height=24;const g=c.getContext('2d');g.fillStyle='#142833';g.beginPath();g.roundRect(5,2,14,20,4);g.fill();g.fillStyle='#f4f6f1';g.fillRect(8,5,8,6);g.fillRect(8,15,3,3);g.fillRect(13,15,3,3);map.addImage('pw-train-icon',g.getImageData(0,0,24,24));
+  add('pw-vehicle-symbols','symbol','vehicles',{}, {maxzoom:16.7,layout:{'icon-image':'pw-train-icon','icon-size':.85,'icon-allow-overlap':true,'icon-rotate':['get','bearing'],'icon-rotation-alignment':'map'}});
   map.getSource('pw-landmarks').setData(fc([
     feat('Point',[-75.1636,39.9524],{name:'City Hall'}),feat('Point',[-75.1815,39.9557],{name:'30th Street Station'}),
     feat('Point',[-75.1655,39.9528],{name:'LOVE Park'}),feat('Point',[-75.1503,39.9489],{name:'Independence Hall'}),
     feat('Point',[-75.1808,39.9656],{name:'Philadelphia Museum of Art'})
   ]));
   add('pw-landmarks','symbol','landmarks',{'text-color':'#eff5e0','text-halo-color':'#1b252c','text-halo-width':1.8},{minzoom:13.9,maxzoom:17.5,layout:{'text-field':['get','name'],'text-font':['Noto Sans Regular'],'text-size':13,'text-anchor':'top','text-offset':[0,.5],'text-max-width':8}});
-  add('pw-vehicle-labels','symbol','vehicles',{'text-color':'#eef3f4','text-halo-color':'#0c171e','text-halo-width':1.8},{minzoom:14.4,layout:{'text-field':['step',['zoom'],['get','label'],17.4,['concat','SEPTA · ',['get','label']]],'text-font':['Noto Sans Regular'],'text-size':11,'text-offset':[0,-1.8],'text-anchor':'bottom','text-optional':true}});
+  add('pw-vehicle-labels','symbol','vehicles',{'text-color':'#eef3f4','text-halo-color':'#0c171e','text-halo-width':1.8},{minzoom:10.5,layout:{'text-field':['step',['zoom'],['get','label'],17.4,['concat','SEPTA · ',['get','label']]],'text-font':['Noto Sans Regular'],'text-size':11,'text-offset':[0,-1.8],'text-anchor':'bottom','text-optional':true}});
 }
 function refresh(map, { vehicles, group, route, selectedId }) {
   const routes = ROUTES.filter(r => visibleRoute(r,group,route));
@@ -45,7 +47,7 @@ function refresh(map, { vehicles, group, route, selectedId }) {
 }
 function refreshVehicles(map,vehicles,group,route,selectedId) {
   const visible = vehicles.filter(v => visibleVehicle(v,group,route));
-  map.getSource('pw-vehicles')?.setData(fc(visible.map(v => feat('Point',v.coords,{id:v.id,label:v.group==='rail'?v.label:v.route,color:v.color,estimated:v.positionKind==='estimated',selected:v.id===selectedId}))));
+  map.getSource('pw-vehicles')?.setData(fc(visible.map(v => feat('Point',v.coords,{id:v.id,label:v.group==='rail'?'RR '+v.label:v.route,bearing:v.bearing,color:v.color,estimated:v.positionKind==='estimated',selected:v.id===selectedId}))));
   map.getSource('pw-cars')?.setData(fc(visible.flatMap(v => {
     const d=vehicleDimensions(v);
     return Array.from({length:d.count},(_,i)=>{
@@ -88,9 +90,10 @@ function WebGLMap(props) {
         }catch(e){console.warn('Transit map layers:',e.message);if(!layerAttached)return;}
         checkRendered();
         map.on('click','pw-vehicles',e=>{const id=e.features?.[0]?.properties.id;if(id)current.current.onVehicle(id)});
+        map.on('click','pw-vehicle-symbols',e=>{const id=e.features?.[0]?.properties.id;if(id)current.current.onVehicle(id)});
         map.on('click','pw-cars',e=>{const id=e.features?.[0]?.properties.id;if(id)current.current.onVehicle(id)});
         map.on('click','pw-stations',e=>{const id=e.features?.[0]?.properties.id;if(id)current.current.onStation(id)});
-        for(const id of ['pw-vehicles','pw-cars','pw-stations']) {
+        for(const id of ['pw-vehicles','pw-vehicle-symbols','pw-cars','pw-stations']) {
           map.on('mouseenter',id,()=>map.getCanvas().style.cursor='pointer');
           map.on('mouseleave',id,()=>map.getCanvas().style.cursor='');
         }
