@@ -262,6 +262,7 @@ export default function MapView({
           const visible = filter === 'ALL' ? snapshot : snapshot.filter((t) => t.group === filter);
 
           const trailSrc = map.getSource('philway-trails');
+          try {
           const trainSrc = map.getSource('philway-trains');
           const pointSrc = map.getSource('philway-train-points');
           if (!trailSrc || !trainSrc || !pointSrc) return;
