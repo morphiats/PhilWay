@@ -37,7 +37,7 @@ export default function App() {
   };
 
   return (
-    <div className="relative h-screen w-screen overflow-hidden bg-[#0b1120] text-slate-100 select-none">
+    <div className="pw-shell">
       <MapView
         activeFilter={filter}
         followId={followId}
@@ -49,76 +49,65 @@ export default function App() {
         onReleaseFollow={handleReleaseFollow}
       />
 
-      {/* Top frosted bar */}
-      <header className="pointer-events-none fixed inset-x-0 top-0 z-20 flex flex-wrap items-center justify-between gap-2 p-3">
-        <div className="pointer-events-auto flex items-center gap-1.5 rounded-full border border-white/10 bg-slate-950/80 px-3 py-1.5 backdrop-blur-md">
-          <span className="text-sm font-semibold tracking-tight text-white">PhilWay</span>
-          <span className="rounded-full bg-sky-500/20 px-2 py-0.5 text-[11px] font-medium text-sky-300">
-            6
-          </span>
+      <header className="pw-topbar">
+        <div className="pw-pill-group">
+          <strong style={{ fontSize: 13, padding: '0 6px' }}>PhilWay</strong>
+          <span style={{ fontSize: 11, color: '#7dd3fc', paddingRight: 4 }}>LIVE · 6</span>
         </div>
 
-        <div className="pointer-events-auto flex flex-wrap items-center gap-1 rounded-full border border-white/10 bg-slate-950/80 p-1 backdrop-blur-md">
+        <div className="pw-pill-group">
           {FILTERS.map((g) => (
             <button
               key={g}
               onClick={() => setFilter(g)}
-              className={`rounded-full px-3 py-1 text-xs font-medium transition ${
-                filter === g ? 'bg-white text-slate-950' : 'text-slate-300 hover:bg-white/10'
-              }`}
+              className={`pw-btn ${filter === g ? 'pw-btn-active' : ''}`}
             >
               {g}
             </button>
           ))}
         </div>
 
-        <div className="pointer-events-auto hidden items-center gap-1 rounded-full border border-white/10 bg-slate-950/80 p-1 backdrop-blur-md md:flex">
+        <div className="pw-pill-group">
           {STATIONS.map((st) => (
             <button
               key={st.id}
               onClick={() => setJumpTarget({ ...st, ts: Date.now() })}
-              className="rounded-full px-2.5 py-1 text-xs text-slate-300 hover:bg-white/10 hover:text-white"
+              className="pw-btn"
             >
               {st.label}
             </button>
           ))}
         </div>
 
-        <div className="pointer-events-auto flex items-center gap-1.5 rounded-full border border-white/10 bg-slate-950/80 px-2 py-1 backdrop-blur-md">
-          <button
-            onClick={() => setPaused((p) => !p)}
-            className="rounded-full px-2.5 py-0.5 text-xs font-medium text-slate-200 hover:bg-white/10"
-          >
+        <div className="pw-pill-group">
+          <button onClick={() => setPaused((p) => !p)} className="pw-btn">
             {paused ? 'Resume' : 'Pause'}
           </button>
-          <button
-            onClick={cycleSpeed}
-            className="rounded-full bg-white/10 px-2.5 py-0.5 text-xs font-semibold text-sky-300 hover:bg-white/15"
-          >
+          <button onClick={cycleSpeed} className="pw-btn" style={{ color: '#7dd3fc' }}>
             {speedMultiplier}x
           </button>
         </div>
       </header>
 
-      {/* Bottom ride sheet */}
       {selectedTrain && (
-        <aside className="fixed inset-x-0 bottom-4 z-20 mx-auto w-[min(94vw,540px)] rounded-2xl border border-white/12 bg-slate-950/88 p-4 shadow-2xl backdrop-blur-xl">
-          <div className="flex items-start justify-between gap-3">
+        <aside className="pw-sheet">
+          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
             <div>
-              <div className="flex items-center gap-2">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <span
-                  className="inline-block h-3 w-3 rounded-full"
-                  style={{ backgroundColor: selectedTrain.color }}
+                  style={{
+                    width: 10,
+                    height: 10,
+                    borderRadius: 999,
+                    backgroundColor: selectedTrain.color,
+                    display: 'inline-block',
+                  }}
                 />
-                <span className="text-sm font-semibold text-white">{selectedTrain.label}</span>
-                <span className="rounded bg-white/10 px-1.5 py-0.5 text-[11px] text-slate-300">
-                  {selectedTrain.group}
-                </span>
+                <strong style={{ fontSize: 14 }}>{selectedTrain.label}</strong>
+                <span style={{ fontSize: 11, color: '#cbd5e1' }}>{selectedTrain.group}</span>
               </div>
-              <p className="mt-1 text-xs text-slate-400">
-                To <span className="text-slate-200">{selectedTrain.dest}</span> · Next:{' '}
-                <span className="text-slate-200">{selectedTrain.nextStop}</span> ·{' '}
-                {selectedTrain.speedMph} mph
+              <p style={{ margin: '6px 0 0', fontSize: 12, color: '#94a3b8' }}>
+                To {selectedTrain.dest} · Next: {selectedTrain.nextStop} · {selectedTrain.speedMph} mph
               </p>
             </div>
             <button
@@ -126,13 +115,13 @@ export default function App() {
                 setSelectedTrain(null);
                 handleReleaseFollow();
               }}
-              className="rounded-lg px-2 py-1 text-xs text-slate-400 hover:bg-white/10 hover:text-white"
+              className="pw-btn"
             >
               Close
             </button>
           </div>
 
-          <div className="mt-3 flex items-center gap-1.5">
+          <div style={{ display: 'flex', gap: 6, marginTop: 12 }}>
             {[
               { id: CAMERA_MODES.FREE, label: 'Free' },
               { id: CAMERA_MODES.RIDE, label: 'Ride' },
@@ -145,11 +134,8 @@ export default function App() {
                   setCameraMode(m.id);
                   setFollowId(m.id === CAMERA_MODES.FREE ? null : selectedTrain.id);
                 }}
-                className={`flex-1 rounded-lg py-1.5 text-xs font-medium transition ${
-                  cameraMode === m.id
-                    ? 'bg-sky-500 text-slate-950'
-                    : 'bg-white/5 text-slate-300 hover:bg-white/10'
-                }`}
+                className={`pw-btn ${cameraMode === m.id ? 'pw-btn-active' : ''}`}
+                style={{ flex: 1 }}
               >
                 {m.label}
               </button>
