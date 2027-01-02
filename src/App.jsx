@@ -54,7 +54,7 @@ export default function App() {
         <div className="pointer-events-auto flex items-center gap-1.5 rounded-full border border-white/10 bg-slate-950/80 px-3 py-1.5 backdrop-blur-md">
           <span className="text-sm font-semibold tracking-tight text-white">PhilWay</span>
           <span className="rounded-full bg-sky-500/20 px-2 py-0.5 text-[11px] font-medium text-sky-300">
-            SUBWAZE · 6
+            6
           </span>
         </div>
 
